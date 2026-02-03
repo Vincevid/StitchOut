@@ -1,3 +1,5 @@
+import { getColorGroups } from './expParser.js';
+
 // Analyzer
 // ============================================
 const THRESHOLDS = {
@@ -654,15 +656,5 @@ function analyzeEmbroidery(parsed) {
     },
   };
 }
-
-// ============================================
-// Rendering with Zoom/Pan Support
-// ============================================
-const COLORS = ['#2d5a27', '#e67e22', '#c0392b', '#8e44ad', '#2980b9', '#16a085'];
-let currentParsed = null;
-let currentReport = null;
-let currentView = 'normal';
-
-// Zoom and pan state
 
 export { analyzeEmbroidery, THRESHOLDS };

@@ -1,30 +1,23 @@
+import { getColorGroups } from './expParser.js';
+
+const COLORS = ['#2d5a27', '#e67e22', '#c0392b', '#8e44ad', '#2980b9', '#16a085'];
+
 // Renderer state
 let zoom = 1;
 let panX = 0;
 let panY = 0;
 let isPanning = false;
-let lastMouseX = 0;
-let lastMouseY = 0;
 let isFullscreen = false;
 
 // Exports for state access
 export function getZoom() { return zoom; }
-export function setZoomValue(val) { zoom = val; }
 export function getPanX() { return panX; }
 export function setPanX(val) { panX = val; }
 export function getPanY() { return panY; }
 export function setPanY(val) { panY = val; }
 export function getIsPanning() { return isPanning; }
 export function setIsPanning(val) { isPanning = val; }
-export function getLastMouseX() { return lastMouseX; }
-export function setLastMouseX(val) { lastMouseX = val; }
-export function getLastMouseY() { return lastMouseY; }
-export function setLastMouseY(val) { lastMouseY = val; }
 export function getIsFullscreen() { return isFullscreen; }
-export function setIsFullscreen(val) { isFullscreen = val; }
-
-let lastMouseY = 0;
-let isFullscreen = false;
 
 function render(parsed, canvas, view = 'normal', report = null) {
   const ctx = canvas.getContext('2d');
@@ -710,21 +703,18 @@ function setZoom(newZoom, centerX, centerY) {
   const canvas = document.getElementById('canvas');
   const oldZoom = zoom;
   zoom = Math.max(0.5, Math.min(20, newZoom));
-  
+
   // Adjust pan to zoom toward mouse position
   if (centerX !== undefined && centerY !== undefined) {
     const rect = canvas.getBoundingClientRect();
     const mouseX = centerX - rect.left - canvas.width / 2;
     const mouseY = centerY - rect.top - canvas.height / 2;
-    
+
     panX = panX - mouseX * (zoom / oldZoom - 1);
     panY = panY - mouseY * (zoom / oldZoom - 1);
   }
-  
+
   updateZoomDisplay();
-  if (currentParsed) {
-    render(currentParsed, canvas, currentView, currentReport);
-  }
 }
 
 function resetView() {
@@ -732,9 +722,6 @@ function resetView() {
   panX = 0;
   panY = 0;
   updateZoomDisplay();
-  if (currentParsed) {
-    render(currentParsed, document.getElementById('canvas'), currentView, currentReport);
-  }
 }
 
 function updateZoomDisplay() {
@@ -745,237 +732,26 @@ function toggleFullscreen() {
   const canvasWrap = document.getElementById('canvasWrap');
   const canvas = document.getElementById('canvas');
   const closeBtn = document.getElementById('closeFullscreen');
-  
+
   isFullscreen = !isFullscreen;
-  
+
   if (isFullscreen) {
     canvasWrap.classList.add('fullscreen');
     closeBtn.classList.add('visible');
-    // Resize canvas to fill screen
     canvas.width = window.innerWidth - 40;
     canvas.height = window.innerHeight - 40;
   } else {
     canvasWrap.classList.remove('fullscreen');
     closeBtn.classList.remove('visible');
-    canvas.width = 350;
-    canvas.height = 350;
-  }
-  
-  if (currentParsed) {
-    render(currentParsed, canvas, currentView, currentReport);
+    canvas.width = 700;
+    canvas.height = 700;
   }
 }
 
-// ============================================
-// UI Updates
-// ============================================
-function updateUI(report, parsed) {
-  currentParsed = parsed;
-  currentReport = report;
-
-  // Score
-  const scoreCircle = document.getElementById('scoreCircle');
-  const scoreValue = document.getElementById('scoreValue');
-  const scoreSummary = document.getElementById('scoreSummary');
-
-  scoreValue.textContent = report.score;
-  scoreCircle.className = 'score-circle ' + 
-    (report.score >= 80 ? 'good' : report.score >= 60 ? 'medium' : 'poor');
-
-  scoreSummary.textContent = report.score >= 80 ? 'Well Optimized Design' :
-    report.score >= 60 ? 'Room for Improvement' : 'Needs Attention';
-
-  // Score subtext with issue count
-  const issueCount = report.issues.length;
-  document.getElementById('scoreSubtext').textContent = issueCount === 0 
-    ? 'No issues detected' 
-    : `${issueCount} issue${issueCount > 1 ? 's' : ''} found`;
-  
-  // Detailed metrics (includes file info + quality metrics)
-  const avgStitch = report.metrics.stitchLengths.avg * 0.1;
-  const maxStitch = report.metrics.stitchLengths.max * 0.1;
-  const efficiency = report.metrics.pathing.efficiency * 100;
-  const density = report.metrics.density.overall;
-  const hotspotCount = (report.metrics.hotspots?.warningCount || 0) + (report.metrics.hotspots?.dangerCount || 0);
-  
-  document.getElementById('metricsGrid').innerHTML = `
-    <div class="metric-card">
-      <div class="metric-label">Stitches</div>
-      <div class="metric-value">${report.summary.totalStitches.toLocaleString()}</div>
-      <div class="metric-sub">total count</div>
-    </div>
-    <div class="metric-card">
-      <div class="metric-label">Colors</div>
-      <div class="metric-value">${report.summary.colors}</div>
-      <div class="metric-sub">${report.metrics.trims} trims</div>
-    </div>
-    <div class="metric-card">
-      <div class="metric-label">Size</div>
-      <div class="metric-value">${report.summary.widthIn}" × ${report.summary.heightIn}"</div>
-      <div class="metric-sub">${report.summary.width} × ${report.summary.height}</div>
-    </div>
-    <div class="metric-card">
-      <div class="metric-label">Avg Stitch</div>
-      <div class="metric-value ${avgStitch < 1.5 || avgStitch > 5 ? 'warning' : ''}">${avgStitch.toFixed(2)}mm</div>
-      <div class="metric-sub">Ideal: 2-4mm</div>
-    </div>
-    <div class="metric-card">
-      <div class="metric-label">Max Stitch</div>
-      <div class="metric-value ${maxStitch > 7 ? 'danger' : maxStitch > 5 ? 'warning' : ''}">${maxStitch.toFixed(1)}mm</div>
-      <div class="metric-sub">Wearable max: 7mm</div>
-    </div>
-    <div class="metric-card">
-      <div class="metric-label">Efficiency</div>
-      <div class="metric-value ${efficiency < 70 ? 'warning' : 'good'}">${efficiency.toFixed(0)}%</div>
-      <div class="metric-sub">Stitch vs travel</div>
-    </div>
-    <div class="metric-card">
-      <div class="metric-label">Density</div>
-      <div class="metric-value ${density > 5 ? 'danger' : density > 4 ? 'warning' : ''}">${density.toFixed(1)}</div>
-      <div class="metric-sub">stitches/mm²</div>
-    </div>
-    <div class="metric-card">
-      <div class="metric-label">Hotspots</div>
-      <div class="metric-value ${hotspotCount > 5 ? 'danger' : hotspotCount > 0 ? 'warning' : 'good'}">${hotspotCount}</div>
-      <div class="metric-sub">${report.metrics.hotspots?.dangerCount || 0} danger zones</div>
-    </div>
-  `;
-
-  // Combined Issues & Solutions
-  const issuesSolutionsList = document.getElementById('issuesSolutionsList');
-  
-  // Map recommendations to issues using category matching
-  const issueRecommendationPairs = report.issues.map(issue => {
-    // Match by category first
-    let relatedRec = report.recommendations.find(rec => 
-      rec.category === issue.category
-    );
-    
-    // For stitch_length category, ensure we match the right one (short vs long)
-    if (issue.category === 'stitch_length' && relatedRec) {
-      const stitchRecs = report.recommendations.filter(r => r.category === 'stitch_length');
-      
-      if (issue.title.toLowerCase().includes('short')) {
-        relatedRec = stitchRecs.find(r => r.title.toLowerCase().includes('minimum'));
-      } else if (issue.title.toLowerCase().includes('long')) {
-        relatedRec = stitchRecs.find(r => r.title.toLowerCase().includes('auto-split'));
-      }
-    }
-    
-    // For color category, match by specific keywords
-    if (issue.category === 'color' && relatedRec) {
-      const colorRecs = report.recommendations.filter(r => r.category === 'color');
-      const issueTitle = issue.title.toLowerCase();
-      
-      if (issueTitle.includes('short')) {
-        relatedRec = colorRecs.find(r => r.title.toLowerCase().includes('short'));
-      } else if (issueTitle.includes('ping-pong') || issueTitle.includes('alternating')) {
-        relatedRec = colorRecs.find(r => r.title.toLowerCase().includes('combine') || r.title.toLowerCase().includes('alternating'));
-      } else if (issueTitle.includes('spatial') || issueTitle.includes('duplicate')) {
-        relatedRec = colorRecs.find(r => r.title.toLowerCase().includes('group') || r.title.toLowerCase().includes('nearby'));
-      }
-    }
-    
-    return { issue, recommendation: relatedRec };
-  });
-  
-  if (report.issues.length === 0) {
-    issuesSolutionsList.innerHTML = `
-      <div class="no-issues-card">
-        <div class="icon">✓</div>
-        <div class="message">No issues detected!</div>
-        <div class="sub-message">This design looks ready for production</div>
-      </div>
-    `;
-  } else {
-    issuesSolutionsList.innerHTML = `<div class="issues-list">` + issueRecommendationPairs.map(({ issue, recommendation }) => {
-      // Build stitch indices list if available
-      let stitchIndices = '';
-      if (issue.locations && issue.locations.length > 0) {
-        const indices = issue.locations.slice(0, 8).map(loc => `#${loc.index}`);
-        const more = issue.locations.length > 8 ? ` +${issue.locations.length - 8} more` : '';
-        stitchIndices = `<div class="issue-stitch-indices">📍 ${indices.join(', ')}${more}</div>`;
-      }
-      
-      return `
-      <div class="issue-solution-card ${issue.severity}">
-        <div class="issue-section">
-          <div class="issue-section-header">
-            <div class="issue-section-icon">${issue.severity === 'error' ? '✕' : issue.severity === 'warning' ? '!' : 'i'}</div>
-            <div class="issue-section-title">${issue.title}</div>
-          </div>
-          <div class="issue-section-desc">${issue.description}</div>
-          ${stitchIndices}
-          <div class="issue-section-impact">⚡ ${issue.impact}</div>
-        </div>
-        ${recommendation ? `
-          <div class="solution-section">
-            <div class="solution-header">
-              <span class="solution-header-icon">💡</span>
-              <span>Solution</span>
-            </div>
-            <div class="solution-action">${recommendation.action}</div>
-            <div class="solution-benefit">✓ ${recommendation.benefit}</div>
-          </div>
-        ` : ''}
-      </div>
-    `}).join('') + `</div>`;
-  }
-
-  // Render preview
-  render(parsed, document.getElementById('canvas'), 'normal', report);
-
-  // Show results
-  document.getElementById('results').classList.add('visible');
-  
-  // Initialize visualizer with parsed data
-  initVisualizer(parsed);
-}
-
-// ============================================
-// ============================================
-// Multi-Brand Thread Library
-// Official RGB values where available
-// ============================================
-
-// Color family order for sorting
-const COLOR_FAMILY_ORDER = ['white', 'yellow', 'orange', 'red', 'pink', 'purple', 'blue', 'green', 'brown', 'gray'];
-
-// Default palette for color changes (when no specific color is set)
-const DEFAULT_COLOR_SEQUENCE = [
-  '#2d5a27', // Forest Green
-  '#e67e22', // Orange
-  '#c0392b', // Red
-  '#8e44ad', // Purple
-  '#2980b9', // Blue
-  '#16a085', // Teal
-  '#d35400', // Dark Orange
-  '#27ae60', // Green
-  '#e74c3c', // Light Red
-  '#9b59b6', // Violet
-];
-
-// Get available colors for current brand filter
-function getAvailableColors(brandFilter = null) {
-  if (!brandFilter || brandFilter === '_all') {
-    return THREAD_LIBRARY.allColors;
-  }
-  return THREAD_LIBRARY.brands[brandFilter]?.colors || [];
-}
-
-// Find thread by ID across all brands
-function findThreadById(threadId) {
-  return THREAD_LIBRARY.allColors.find(t => t.id === threadId);
-}
-
-// ============================================
-// Visualizer
-// ============================================
-
-export { 
-  render, 
-  setZoom, 
-  resetView, 
-  updateZoomDisplay, 
+export {
+  render,
+  setZoom,
+  resetView,
+  updateZoomDisplay,
   toggleFullscreen
 };
