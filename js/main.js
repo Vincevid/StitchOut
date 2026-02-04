@@ -4,6 +4,7 @@ import { render, setZoom, resetView, updateZoomDisplay, toggleFullscreen, viewSt
 import { vizState, initVisualizer, updateVizDisplay, playVisualization, pauseVisualization, stopVisualization, renderVisualizerFrame } from './visualizer.js';
 import { setupThreadPickerEvents } from './threadPicker.js';
 import { setupExportEvents } from './export.js';
+import { initAnalytics, trackEvent } from './analytics.js';
 
 // ============================================
 // Global App State
@@ -25,9 +26,23 @@ function handleFile(file) {
 
   const reader = new FileReader();
   reader.onload = (e) => {
-    const parsed = parseEXP(e.target.result);
-    const report = analyzeEmbroidery(parsed);
-    updateUI(report, parsed);
+    try {
+      const parsed = parseEXP(e.target.result);
+      const report = analyzeEmbroidery(parsed);
+      updateUI(report, parsed);
+      trackEvent('File Upload', {
+        stitches: report.summary.totalStitches,
+        colors: report.summary.colors,
+        score: report.score
+      });
+    } catch (err) {
+      console.error('Error processing file:', err);
+      alert('Error processing file: ' + err.message);
+    }
+  };
+  reader.onerror = (e) => {
+    console.error('Error reading file:', e);
+    alert('Error reading file. Please try again.');
   };
   reader.readAsArrayBuffer(file);
 
@@ -217,6 +232,7 @@ function setupViewControls() {
       document.querySelectorAll('.view-btn').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
       currentView = btn.dataset.view;
+      trackEvent('View Mode', { mode: currentView });
 
       const vizControls = document.getElementById('visualizerControls');
       const zoomControls = document.getElementById('zoomControls');
@@ -260,11 +276,13 @@ function setupVisualizerControls() {
   document.getElementById('vizPlayPause').addEventListener('click', () => {
     if (vizState.isPlaying) {
       pauseVisualization();
+      trackEvent('Visualizer', { action: 'pause' });
     } else {
       if (vizState.parsed && vizState.currentStitch >= vizState.parsed.stitches.length - 1) {
         vizState.currentStitch = 0;
       }
       playVisualization();
+      trackEvent('Visualizer', { action: 'play' });
     }
   });
 
@@ -414,6 +432,7 @@ function setupKeyboardShortcuts() {
 // Initialize App
 // ============================================
 document.addEventListener('DOMContentLoaded', () => {
+  initAnalytics();
   setupFileUpload();
   setupViewControls();
   setupVisualizerControls();

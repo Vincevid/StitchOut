@@ -1,4 +1,5 @@
 import { vizState, pauseVisualization, playVisualization, renderVisualizerFrame } from './visualizer.js';
+import { trackEvent } from './analytics.js';
 
 // ============================================
 // Export Functionality - Three Formats
@@ -84,6 +85,8 @@ async function startExport() {
     return;
   }
 
+  trackEvent('Export Started', { format: selectedExportFormat });
+
   exportState.savedStitch = vizState.currentStitch;
   exportState.savedPlaying = vizState.isPlaying;
 
@@ -149,6 +152,7 @@ async function exportGIF() {
   renderVisualizerFrame();
 
   downloadFile(blob, `embroidery-${Date.now()}.png`);
+  trackEvent('Export Completed', { format: 'gif', size: blob.size });
 
   const sizeKB = (blob.size / 1024).toFixed(0);
   updateExportOverlay(100, `✓ Image downloaded! (${sizeKB}KB)`);
@@ -169,6 +173,7 @@ async function exportWebM() {
   if (exportState.cancelled) return;
 
   downloadFile(webmBlob, `embroidery-${Date.now()}.webm`);
+  trackEvent('Export Completed', { format: 'webm', size: webmBlob.size });
 
   const sizeMB = (webmBlob.size / 1024 / 1024).toFixed(1);
   updateExportOverlay(100, `✓ WebM downloaded! (${sizeMB}MB)`);
@@ -192,6 +197,7 @@ async function exportMP4() {
   if (exportState.cancelled) return;
 
   downloadFile(webmBlob, `embroidery-${Date.now()}.webm`);
+  trackEvent('Export Completed', { format: 'mp4', size: webmBlob.size });
 
   const sizeMB = (webmBlob.size / 1024 / 1024).toFixed(1);
   updateExportOverlay(100, `✓ Video downloaded! (${sizeMB}MB)`);

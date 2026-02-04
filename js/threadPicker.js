@@ -1,5 +1,6 @@
 import { THREAD_LIBRARY } from './threadLibrary.js';
 import { vizState, vizThreadInfo, updateProgressSegments, renderVisualizerFrame } from './visualizer.js';
+import { trackEvent } from './analytics.js';
 
 const COLOR_FAMILY_ORDER = ['white', 'yellow', 'orange', 'red', 'pink', 'purple', 'blue', 'green', 'brown', 'gray'];
 
@@ -182,6 +183,7 @@ function updateThreadPreview() {
 
 function applyThreadSelection() {
   if (threadPickerState.colorIndex !== null && threadPickerState.selectedColor) {
+    trackEvent('Thread Color Applied', { source: threadPickerState.selectedThread ? 'library' : 'custom' });
     vizState.colors[threadPickerState.colorIndex] = threadPickerState.selectedColor;
     vizThreadInfo[threadPickerState.colorIndex] = threadPickerState.selectedThread;
 

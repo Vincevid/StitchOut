@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>EXP Embroidery Analyzer</title>
   <link rel="stylesheet" href="css/styles.css">
+  <script defer data-domain="YOUR-DOMAIN.com" src="https://plausible.io/js/script.js"></script>
 </head>
 <body>
   <div class="container">
@@ -257,6 +258,56 @@
         <div class="panel-header"><span class="icon">🔧</span> Issues & Solutions</div>
         <div id="issuesSolutionsList"></div>
       </div>
-      
+
     </div>
   </div>
+
+  <!-- Thread Picker Modal -->
+  <div class="thread-picker-overlay" id="threadPickerOverlay">
+    <div class="thread-picker">
+      <div class="thread-picker-header">
+        <div class="thread-picker-title">Choose Thread Color</div>
+        <button class="thread-picker-close" id="threadPickerClose">✕</button>
+      </div>
+
+      <div class="thread-picker-preview">
+        <div class="thread-preview-swatch" id="threadPreviewSwatch"></div>
+        <div class="thread-preview-info">
+          <div class="thread-preview-name" id="threadPreviewName">Select a color</div>
+          <div class="thread-preview-details" id="threadPreviewDetails"></div>
+        </div>
+      </div>
+
+      <div class="thread-picker-controls">
+        <input type="text" class="thread-picker-search" id="threadPickerSearch" placeholder="Search by name, number, or brand...">
+        <select id="threadBrandFilter" class="thread-picker-brand">
+          <option value="brothread">Brothread</option>
+          <option value="isacord">Isacord</option>
+          <option value="madeira">Madeira</option>
+          <option value="sulky">Sulky</option>
+          <option value="_all">All Brands</option>
+        </select>
+        <div class="thread-picker-sort">
+          <button class="active" data-sort="number">By Number</button>
+          <button data-sort="family">By Color</button>
+        </div>
+      </div>
+
+      <div class="thread-picker-swatches" id="threadPickerSwatches"></div>
+
+      <div class="thread-picker-custom">
+        <label>Or use custom color:</label>
+        <input type="text" id="threadCustomHex" placeholder="#RRGGBB" maxlength="7">
+        <input type="color" id="threadCustomColor">
+      </div>
+
+      <div class="thread-picker-footer">
+        <button class="thread-picker-btn thread-picker-btn-cancel" id="threadPickerCancel">Cancel</button>
+        <button class="thread-picker-btn thread-picker-btn-apply" id="threadPickerApply">Apply Color</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
