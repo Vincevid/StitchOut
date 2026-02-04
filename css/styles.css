@@ -157,7 +157,7 @@ input[type="file"] { display: none; }
 }
 
 .panel-header {
-  font-size: 0.7rem;
+  font-size: 0.8rem;
   font-weight: 600;
   color: var(--text-faint);
   text-transform: uppercase;
@@ -221,7 +221,7 @@ input[type="file"] { display: none; }
 .score-circle.poor { --score-color: var(--color-error-light); --score-color-dark: var(--color-error); }
 
 .score-label {
-  font-size: 0.65rem;
+  font-size: 0.75rem;
   color: var(--text-faint);
   margin-top: 2px;
   font-weight: 400;
@@ -273,7 +273,7 @@ input[type="file"] { display: none; }
 .metric-value.danger { color: var(--color-error-light); }
 
 .metric-sub {
-  font-size: 0.5rem;
+  font-size: 0.75rem;
   color: #444;
   margin-top: 2px;
 }
@@ -408,7 +408,7 @@ canvas { display: block; }
 
 .zoom-hint {
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 12px;
   text-align: center;
   margin-top: 8px;
 }
@@ -551,12 +551,19 @@ canvas { display: block; }
 
 .viz-options select,
 .viz-background select {
-  background: var(--bg-recessed);
+  background: #1a1a2e;
   border: 1px solid var(--border-medium);
   color: var(--text-primary);
   padding: 6px 10px;
   border-radius: 4px;
   font-size: 13px;
+}
+
+.viz-options select option,
+.viz-background select option,
+.thread-picker-brand option {
+  background: #1a1a2e;
+  color: #fff;
 }
 
 .viz-stitch-count {
@@ -590,7 +597,7 @@ canvas { display: block; }
 
 .viz-color-thread {
   color: var(--text-muted);
-  font-size: 10px;
+  font-size: 12px;
   max-width: 100px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -688,7 +695,7 @@ canvas { display: block; }
 
 .thread-picker-search,
 .thread-picker-brand {
-  background: var(--bg-recessed);
+  background: #1a1a2e;
   border: 1px solid var(--border-default);
   border-radius: 6px;
   padding: 8px 12px;
@@ -773,13 +780,13 @@ canvas { display: block; }
 }
 
 .thread-swatch-id {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--text-tertiary);
   font-weight: 600;
 }
 
 .thread-swatch-brand {
-  font-size: 8px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--text-tertiary);
   text-transform: uppercase;
@@ -805,7 +812,7 @@ canvas { display: block; }
 }
 
 .thread-swatch-name {
-  font-size: 9px;
+  font-size: 12px;
   color: var(--text-faint);
   text-align: center;
   line-height: 1.2;
@@ -923,7 +930,7 @@ canvas { display: block; }
 
 .thread-family-header {
   grid-column: 1 / -1;
-  font-size: 10px;
+  font-size: 12px;
   text-transform: uppercase;
   color: #444;
   letter-spacing: 0.5px;
@@ -961,7 +968,7 @@ canvas { display: block; }
 
 .viz-export-title {
   color: var(--text-tertiary);
-  font-size: 11px;
+  font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.5px;
   margin-bottom: 12px;
@@ -995,6 +1002,26 @@ canvas { display: block; }
 .viz-format-option.selected {
   background: rgba(16, 185, 129, 0.15);
   border-color: #10b981;
+}
+
+.viz-format-option.unsupported {
+  opacity: 0.65;
+  cursor: not-allowed;
+  border-color: rgba(245, 158, 11, 0.3);
+}
+
+.viz-format-option.unsupported:hover {
+  background: var(--bg-elevated);
+  border-color: rgba(245, 158, 11, 0.3);
+}
+
+.viz-format-option.unsupported .viz-format-name {
+  color: var(--text-muted);
+}
+
+.viz-format-option.unsupported .viz-format-desc {
+  color: var(--color-warning-light);
+  font-weight: 500;
 }
 
 .viz-format-radio {
@@ -1042,7 +1069,7 @@ canvas { display: block; }
 
 .viz-format-desc {
   color: var(--text-tertiary);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .viz-format-info-btn {
@@ -1052,7 +1079,7 @@ canvas { display: block; }
   border-radius: 50%;
   background: transparent;
   color: var(--text-tertiary);
-  font-size: 11px;
+  font-size: 12px;
   cursor: help;
   display: flex;
   align-items: center;
@@ -1099,7 +1126,7 @@ canvas { display: block; }
 
 .viz-tooltip-text {
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.5;
   margin-bottom: 8px;
 }
@@ -1116,7 +1143,7 @@ canvas { display: block; }
 .viz-tooltip-spec {
   display: flex;
   justify-content: space-between;
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .viz-tooltip-spec-label {
@@ -1185,7 +1212,7 @@ canvas { display: block; }
   align-items: center;
   gap: 8px;
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .viz-spinner {
@@ -1310,7 +1337,7 @@ canvas { display: block; }
   padding: 7px 12px;
   border-radius: 4px;
   cursor: pointer;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   transition: all 0.2s;
 }
@@ -1385,7 +1412,7 @@ canvas { display: block; }
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: bold;
   flex-shrink: 0;
 }
@@ -1407,13 +1434,13 @@ canvas { display: block; }
 
 .issue-section-impact {
   color: var(--text-faint);
-  font-size: 0.7rem;
+  font-size: 0.8rem;
   font-style: italic;
 }
 
 .issue-stitch-indices {
   color: var(--text-muted);
-  font-size: 0.65rem;
+  font-size: 0.75rem;
   font-family: monospace;
   margin-top: 6px;
   padding: 4px 8px;
@@ -1440,7 +1467,7 @@ canvas { display: block; }
   margin-bottom: 4px;
   color: var(--color-success-light);
   font-weight: 600;
-  font-size: 0.7rem;
+  font-size: 0.8rem;
   text-transform: uppercase;
   letter-spacing: 0.3px;
 }
@@ -1458,7 +1485,7 @@ canvas { display: block; }
 .solution-benefit {
   margin-top: 6px;
   color: var(--color-success-light);
-  font-size: 0.7rem;
+  font-size: 0.8rem;
   display: flex;
   align-items: center;
   gap: 4px;

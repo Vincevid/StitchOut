@@ -13,6 +13,7 @@ let exportState = {
   cancelled: false,
   mediaRecorder: null,
   checkInterval: null,
+  gifEncoder: null,
   savedStitch: 0,
   savedPlaying: false
 };
@@ -61,6 +62,12 @@ function cancelExport() {
 
   if (exportState.mediaRecorder && exportState.mediaRecorder.state === 'recording') {
     exportState.mediaRecorder.stop();
+  }
+
+  // Abort GIF encoder if running
+  if (exportState.gifEncoder) {
+    try { exportState.gifEncoder.abort(); } catch (e) { /* ignore */ }
+    exportState.gifEncoder = null;
   }
 
   pauseVisualization();
@@ -124,44 +131,135 @@ async function startExport() {
 }
 
 // ============================================
-// GIF Export
-// DEV NOTE: Currently creates static image (first frame only).
-// See MP4_EXPORT_IMPLEMENTATION.md for gif.js implementation
-// that will be added when project is split for production hosting.
+// GIF Export (Animated) using gif.js
 // ============================================
 async function exportGIF() {
-  updateExportOverlay(0, 'Preparing image export...');
+  updateExportOverlay(0, 'Preparing GIF export...');
 
   const totalStitches = vizState.parsed.stitches.length;
   const canvas = document.getElementById('canvas');
+  const fps = 20;
 
-  vizState.currentStitch = totalStitches - 1;
-  renderVisualizerFrame();
+  const duration = totalStitches / (vizState.stitchesPerSecond * vizState.speed);
+  const frameCount = Math.max(1, Math.ceil(duration * fps));
+  const frameDelay = Math.round(1000 / fps);
 
-  if (exportState.cancelled) return;
+  // Check gif.js is available
+  if (typeof GIF === 'undefined') {
+    alert('GIF library failed to load. Please check your internet connection and reload the page.');
+    hideExportOverlay();
+    finishExport();
+    return;
+  }
 
-  updateExportOverlay(50, 'Capturing frame...');
+  // Scale down for smaller file size (half resolution)
+  const scale = 0.5;
+  const gifWidth = Math.floor(canvas.width * scale);
+  const gifHeight = Math.floor(canvas.height * scale);
 
-  const blob = await new Promise((resolve) => {
-    canvas.toBlob((b) => resolve(b), 'image/png');
+  const scaledCanvas = document.createElement('canvas');
+  scaledCanvas.width = gifWidth;
+  scaledCanvas.height = gifHeight;
+  const scaledCtx = scaledCanvas.getContext('2d');
+
+  // Fetch worker script and create same-origin blob URL (cross-origin Workers are blocked)
+  const workerResponse = await fetch('https://cdnjs.cloudflare.com/ajax/libs/gif.js/0.2.0/gif.worker.js');
+  const workerText = await workerResponse.text();
+  const workerBlob = new Blob([workerText], { type: 'application/javascript' });
+  const workerUrl = URL.createObjectURL(workerBlob);
+
+  const gif = new GIF({
+    workers: 4,
+    quality: 10,
+    width: gifWidth,
+    height: gifHeight,
+    workerScript: workerUrl
   });
 
-  if (exportState.cancelled) return;
+  exportState.gifEncoder = gif;
 
+  // Capture frames by stepping through the animation
+  const renderStart = Date.now();
+
+  for (let i = 0; i < frameCount; i++) {
+    if (exportState.cancelled) {
+      try { gif.abort(); } catch (e) { /* ignore */ }
+      exportState.gifEncoder = null;
+      return;
+    }
+
+    // Set animation to this frame's position
+    vizState.currentStitch = Math.min(
+      Math.floor((i / frameCount) * totalStitches),
+      totalStitches - 1
+    );
+    renderVisualizerFrame();
+
+    // Draw scaled frame
+    scaledCtx.drawImage(canvas, 0, 0, gifWidth, gifHeight);
+
+    // Add frame to GIF
+    gif.addFrame(scaledCtx, { copy: true, delay: frameDelay });
+
+    // Update progress (0-60% for frame capture)
+    const progress = ((i + 1) / frameCount) * 60;
+    const elapsed = (Date.now() - renderStart) / 1000;
+    const eta = elapsed > 0 ? Math.ceil((elapsed / (i + 1)) * (frameCount - i - 1)) : 0;
+
+    updateExportOverlay(progress, `Capturing frame ${i + 1}/${frameCount} (${eta}s remaining)`);
+
+    // Yield to browser every 5 frames to prevent freezing
+    if (i % 5 === 0) {
+      await new Promise(r => setTimeout(r, 0));
+    }
+  }
+
+  // Restore visualization state
   vizState.currentStitch = exportState.savedStitch;
   renderVisualizerFrame();
 
-  downloadFile(blob, `embroidery-${Date.now()}.png`);
-  trackEvent('Export Completed', { format: 'gif', size: blob.size });
+  if (exportState.cancelled) {
+    try { gif.abort(); } catch (e) { /* ignore */ }
+    exportState.gifEncoder = null;
+    return;
+  }
 
-  const sizeKB = (blob.size / 1024).toFixed(0);
-  updateExportOverlay(100, `✓ Image downloaded! (${sizeKB}KB)`);
-  updateProgress(100, `✓ Image downloaded! (${sizeKB}KB) - Note: Animated GIF coming soon`);
+  // Encode GIF
+  updateExportOverlay(60, 'Encoding GIF (this may take a moment)...');
+  document.getElementById('vizExportProgressFill').classList.add('encoding');
 
-  setTimeout(() => {
-    hideExportOverlay();
-    finishExport();
-  }, 1500);
+  gif.on('progress', (p) => {
+    if (exportState.cancelled) return;
+    const percent = 60 + (p * 35);
+    updateExportOverlay(percent, `Encoding GIF... ${Math.round(p * 100)}%`);
+  });
+
+  return new Promise((resolve) => {
+    gif.on('finished', (blob) => {
+      exportState.gifEncoder = null;
+
+      if (exportState.cancelled) {
+        resolve();
+        return;
+      }
+
+      downloadFile(blob, `embroidery-${Date.now()}.gif`);
+      trackEvent('Export Completed', { format: 'gif', size: blob.size });
+
+      const sizeMB = (blob.size / 1024 / 1024).toFixed(1);
+      updateExportOverlay(100, `GIF downloaded! (${sizeMB}MB)`);
+      updateProgress(100, `GIF downloaded! (${sizeMB}MB)`);
+
+      setTimeout(() => {
+        hideExportOverlay();
+        finishExport();
+      }, 1500);
+
+      resolve();
+    });
+
+    gif.render();
+  });
 }
 
 // ============================================
@@ -176,8 +274,8 @@ async function exportWebM() {
   trackEvent('Export Completed', { format: 'webm', size: webmBlob.size });
 
   const sizeMB = (webmBlob.size / 1024 / 1024).toFixed(1);
-  updateExportOverlay(100, `✓ WebM downloaded! (${sizeMB}MB)`);
-  updateProgress(100, `✓ WebM downloaded! (${sizeMB}MB)`);
+  updateExportOverlay(100, `WebM downloaded! (${sizeMB}MB)`);
+  updateProgress(100, `WebM downloaded! (${sizeMB}MB)`);
 
   setTimeout(() => {
     hideExportOverlay();
@@ -186,35 +284,61 @@ async function exportWebM() {
 }
 
 // ============================================
-// MP4 Export
-// DEV NOTE: Currently uses WebM recording as placeholder.
-// See MP4_EXPORT_IMPLEMENTATION.md for FFmpeg.wasm implementation
-// that will be added when project is split for production hosting.
+// MP4 Export (Native MediaRecorder with fallback)
+// Chrome/Edge 114+ support native MP4 recording.
+// Older browsers fall back to WebM download.
 // ============================================
 async function exportMP4() {
-  const webmBlob = await recordWebM();
+  // Check for native MP4 MediaRecorder support
+  const canRecordMP4 = typeof MediaRecorder !== 'undefined' &&
+    MediaRecorder.isTypeSupported('video/mp4;codecs=avc1');
 
-  if (exportState.cancelled) return;
+  if (canRecordMP4) {
+    // Record natively as MP4 — no conversion needed
+    const mp4Blob = await recordVideo({
+      mimeType: 'video/mp4;codecs=avc1',
+      fallbackMimeType: 'video/mp4',
+      outputType: 'video/mp4'
+    });
 
-  downloadFile(webmBlob, `embroidery-${Date.now()}.webm`);
-  trackEvent('Export Completed', { format: 'mp4', size: webmBlob.size });
+    if (exportState.cancelled) return;
 
-  const sizeMB = (webmBlob.size / 1024 / 1024).toFixed(1);
-  updateExportOverlay(100, `✓ Video downloaded! (${sizeMB}MB)`);
-  updateProgress(100, `✓ Video downloaded! (${sizeMB}MB) - WebM format, convert to MP4 at cloudconvert.com`);
+    downloadFile(mp4Blob, `embroidery-${Date.now()}.mp4`);
+    trackEvent('Export Completed', { format: 'mp4', size: mp4Blob.size });
 
-  setTimeout(() => {
-    hideExportOverlay();
-    finishExport();
-  }, 1500);
+    const sizeMB = (mp4Blob.size / 1024 / 1024).toFixed(1);
+    updateExportOverlay(100, `MP4 downloaded! (${sizeMB}MB)`);
+    updateProgress(100, `MP4 downloaded! (${sizeMB}MB)`);
+
+    setTimeout(() => {
+      hideExportOverlay();
+      finishExport();
+    }, 1500);
+  } else {
+    // Browser doesn't support native MP4 recording, fall back to WebM
+    const webmBlob = await recordWebM();
+    if (exportState.cancelled) return;
+
+    downloadFile(webmBlob, `embroidery-${Date.now()}.webm`);
+    trackEvent('Export Completed', { format: 'mp4-fallback-webm', size: webmBlob.size });
+
+    const sizeMB = (webmBlob.size / 1024 / 1024).toFixed(1);
+    updateExportOverlay(100, `WebM downloaded! (${sizeMB}MB)`);
+    updateProgress(100, `WebM downloaded! (${sizeMB}MB) - Your browser doesn't support MP4 recording. Convert at cloudconvert.com`);
+
+    setTimeout(() => {
+      hideExportOverlay();
+      finishExport();
+    }, 1500);
+  }
 }
 
 // ============================================
-// Shared WebM Recording Function
-// Returns a Promise that resolves with the WebM blob
-// Used by both direct WebM export and MP4 export
+// Shared Video Recording Function
+// Records the canvas animation using MediaRecorder.
+// Accepts format config for WebM or MP4 output.
 // ============================================
-function recordWebM() {
+function recordVideo({ mimeType = 'video/webm;codecs=vp9', fallbackMimeType = 'video/webm', outputType = 'video/webm' } = {}) {
   return new Promise((resolve, reject) => {
     const canvas = document.getElementById('canvas');
     const totalStitches = vizState.parsed.stitches.length;
@@ -227,12 +351,12 @@ function recordWebM() {
 
     const stream = canvas.captureStream(30);
     const options = {
-      mimeType: 'video/webm;codecs=vp9',
+      mimeType: mimeType,
       videoBitsPerSecond: 2500000
     };
 
     if (!MediaRecorder.isTypeSupported(options.mimeType)) {
-      options.mimeType = 'video/webm';
+      options.mimeType = fallbackMimeType;
     }
 
     const mediaRecorder = new MediaRecorder(stream, options);
@@ -249,7 +373,7 @@ function recordWebM() {
       if (exportState.cancelled) {
         reject(new Error('Export cancelled'));
       } else {
-        resolve(new Blob(chunks, { type: 'video/webm' }));
+        resolve(new Blob(chunks, { type: outputType }));
       }
     };
 
@@ -302,6 +426,11 @@ function recordWebM() {
   });
 }
 
+// WebM convenience wrapper
+function recordWebM() {
+  return recordVideo();
+}
+
 // ============================================
 // Helper Functions
 // ============================================
@@ -337,10 +466,24 @@ function downloadFile(blob, filename) {
 // ============================================
 
 function setupExportEvents() {
+  // Detect MP4 support and disable option if unavailable
+  const canRecordMP4 = typeof MediaRecorder !== 'undefined' &&
+    MediaRecorder.isTypeSupported('video/mp4;codecs=avc1');
+
+  if (!canRecordMP4) {
+    const mp4Option = document.querySelector('.viz-format-option[data-format="mp4"]');
+    if (mp4Option) {
+      mp4Option.classList.add('unsupported');
+      const desc = mp4Option.querySelector('.viz-format-desc');
+      if (desc) desc.textContent = 'Not supported in this browser';
+    }
+  }
+
   // Format selection handling
   document.querySelectorAll('.viz-format-option').forEach(option => {
     option.addEventListener('click', (e) => {
       if (e.target.classList.contains('viz-format-info-btn')) return;
+      if (option.classList.contains('unsupported')) return;
 
       document.querySelectorAll('.viz-format-option').forEach(opt => {
         opt.classList.remove('selected');
