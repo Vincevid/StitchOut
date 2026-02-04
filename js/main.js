@@ -1,8 +1,9 @@
 import { parseEXP } from './expParser.js';
 import { analyzeEmbroidery } from './analyzer.js';
-import { render, setZoom, resetView, updateZoomDisplay, toggleFullscreen, getZoom, getPanX, setPanX, getPanY, setPanY, getIsPanning, setIsPanning, getIsFullscreen } from './renderer.js';
+import { render, setZoom, resetView, updateZoomDisplay, toggleFullscreen, viewState } from './renderer.js';
 import { vizState, initVisualizer, updateVizDisplay, playVisualization, pauseVisualization, stopVisualization, renderVisualizerFrame } from './visualizer.js';
 import { setupThreadPickerEvents } from './threadPicker.js';
+import { setupExportEvents } from './export.js';
 
 // ============================================
 // Global App State
@@ -36,6 +37,21 @@ function handleFile(file) {
 }
 
 // ============================================
+// Score Helpers
+// ============================================
+function getScoreClass(score) {
+  if (score >= 80) return 'good';
+  if (score >= 60) return 'medium';
+  return 'poor';
+}
+
+function getScoreLabel(score) {
+  if (score >= 80) return 'Well Optimized Design';
+  if (score >= 60) return 'Room for Improvement';
+  return 'Needs Attention';
+}
+
+// ============================================
 // UI Update
 // ============================================
 function updateUI(report, parsed) {
@@ -48,11 +64,8 @@ function updateUI(report, parsed) {
   const scoreSummary = document.getElementById('scoreSummary');
 
   scoreValue.textContent = report.score;
-  scoreCircle.className = 'score-circle ' +
-    (report.score >= 80 ? 'good' : report.score >= 60 ? 'medium' : 'poor');
-
-  scoreSummary.textContent = report.score >= 80 ? 'Well Optimized Design' :
-    report.score >= 60 ? 'Room for Improvement' : 'Needs Attention';
+  scoreCircle.className = 'score-circle ' + getScoreClass(report.score);
+  scoreSummary.textContent = getScoreLabel(report.score);
 
   // Score subtext with issue count
   const issueCount = report.issues.length;
@@ -60,83 +73,33 @@ function updateUI(report, parsed) {
     ? 'No issues detected'
     : `${issueCount} issue${issueCount > 1 ? 's' : ''} found`;
 
-  // Detailed metrics
+  // Detailed metrics (data-driven)
   const avgStitch = report.metrics.stitchLengths.avg * 0.1;
   const maxStitch = report.metrics.stitchLengths.max * 0.1;
   const efficiency = report.metrics.pathing.efficiency * 100;
   const density = report.metrics.density.overall;
   const hotspotCount = (report.metrics.hotspots?.warningCount || 0) + (report.metrics.hotspots?.dangerCount || 0);
 
-  document.getElementById('metricsGrid').innerHTML = `
-    <div class="metric-card">
-      <div class="metric-label">Stitches</div>
-      <div class="metric-value">${report.summary.totalStitches.toLocaleString()}</div>
-      <div class="metric-sub">total count</div>
-    </div>
-    <div class="metric-card">
-      <div class="metric-label">Colors</div>
-      <div class="metric-value">${report.summary.colors}</div>
-      <div class="metric-sub">${report.metrics.trims} trims</div>
-    </div>
-    <div class="metric-card">
-      <div class="metric-label">Size</div>
-      <div class="metric-value">${report.summary.widthIn}" \u00d7 ${report.summary.heightIn}"</div>
-      <div class="metric-sub">${report.summary.width} \u00d7 ${report.summary.height}</div>
-    </div>
-    <div class="metric-card">
-      <div class="metric-label">Avg Stitch</div>
-      <div class="metric-value ${avgStitch < 1.5 || avgStitch > 5 ? 'warning' : ''}">${avgStitch.toFixed(2)}mm</div>
-      <div class="metric-sub">Ideal: 2-4mm</div>
-    </div>
-    <div class="metric-card">
-      <div class="metric-label">Max Stitch</div>
-      <div class="metric-value ${maxStitch > 7 ? 'danger' : maxStitch > 5 ? 'warning' : ''}">${maxStitch.toFixed(1)}mm</div>
-      <div class="metric-sub">Wearable max: 7mm</div>
-    </div>
-    <div class="metric-card">
-      <div class="metric-label">Efficiency</div>
-      <div class="metric-value ${efficiency < 70 ? 'warning' : 'good'}">${efficiency.toFixed(0)}%</div>
-      <div class="metric-sub">Stitch vs travel</div>
-    </div>
-    <div class="metric-card">
-      <div class="metric-label">Density</div>
-      <div class="metric-value ${density > 5 ? 'danger' : density > 4 ? 'warning' : ''}">${density.toFixed(1)}</div>
-      <div class="metric-sub">stitches/mm\u00b2</div>
-    </div>
-    <div class="metric-card">
-      <div class="metric-label">Hotspots</div>
-      <div class="metric-value ${hotspotCount > 5 ? 'danger' : hotspotCount > 0 ? 'warning' : 'good'}">${hotspotCount}</div>
-      <div class="metric-sub">${report.metrics.hotspots?.dangerCount || 0} danger zones</div>
-    </div>
-  `;
+  const metricCards = [
+    { label: 'Stitches', value: report.summary.totalStitches.toLocaleString(), sub: 'total count' },
+    { label: 'Colors', value: report.summary.colors, sub: `${report.metrics.trims} trims` },
+    { label: 'Size', value: `${report.summary.widthIn}" \u00d7 ${report.summary.heightIn}"`, sub: `${report.summary.width} \u00d7 ${report.summary.height}` },
+    { label: 'Avg Stitch', value: `${avgStitch.toFixed(2)}mm`, sub: 'Ideal: 2-4mm', cls: avgStitch < 1.5 || avgStitch > 5 ? 'warning' : '' },
+    { label: 'Max Stitch', value: `${maxStitch.toFixed(1)}mm`, sub: 'Wearable max: 7mm', cls: maxStitch > 7 ? 'danger' : maxStitch > 5 ? 'warning' : '' },
+    { label: 'Efficiency', value: `${efficiency.toFixed(0)}%`, sub: 'Stitch vs travel', cls: efficiency < 70 ? 'warning' : 'good' },
+    { label: 'Density', value: density.toFixed(1), sub: 'stitches/mm\u00b2', cls: density > 5 ? 'danger' : density > 4 ? 'warning' : '' },
+    { label: 'Hotspots', value: hotspotCount, sub: `${report.metrics.hotspots?.dangerCount || 0} danger zones`, cls: hotspotCount > 5 ? 'danger' : hotspotCount > 0 ? 'warning' : 'good' },
+  ];
+
+  document.getElementById('metricsGrid').innerHTML = metricCards.map(m =>
+    `<div class="metric-card"><div class="metric-label">${m.label}</div><div class="metric-value ${m.cls || ''}">${m.value}</div><div class="metric-sub">${m.sub}</div></div>`
+  ).join('');
 
   // Combined Issues & Solutions
   const issuesSolutionsList = document.getElementById('issuesSolutionsList');
 
   const issueRecommendationPairs = report.issues.map(issue => {
-    let relatedRec = report.recommendations.find(rec => rec.category === issue.category);
-
-    if (issue.category === 'stitch_length' && relatedRec) {
-      const stitchRecs = report.recommendations.filter(r => r.category === 'stitch_length');
-      if (issue.title.toLowerCase().includes('short')) {
-        relatedRec = stitchRecs.find(r => r.title.toLowerCase().includes('minimum'));
-      } else if (issue.title.toLowerCase().includes('long')) {
-        relatedRec = stitchRecs.find(r => r.title.toLowerCase().includes('auto-split'));
-      }
-    }
-
-    if (issue.category === 'color' && relatedRec) {
-      const colorRecs = report.recommendations.filter(r => r.category === 'color');
-      const issueTitle = issue.title.toLowerCase();
-      if (issueTitle.includes('short')) {
-        relatedRec = colorRecs.find(r => r.title.toLowerCase().includes('short'));
-      } else if (issueTitle.includes('ping-pong') || issueTitle.includes('alternating')) {
-        relatedRec = colorRecs.find(r => r.title.toLowerCase().includes('combine') || r.title.toLowerCase().includes('alternating'));
-      } else if (issueTitle.includes('spatial') || issueTitle.includes('duplicate')) {
-        relatedRec = colorRecs.find(r => r.title.toLowerCase().includes('group') || r.title.toLowerCase().includes('nearby'));
-      }
-    }
-
+    const relatedRec = report.recommendations.find(r => r.subcategory === issue.subcategory);
     return { issue, recommendation: relatedRec };
   });
 
@@ -341,12 +304,12 @@ function setupVisualizerControls() {
 
 function setupZoomControls() {
   document.getElementById('zoomIn').addEventListener('click', () => {
-    setZoom(getZoom() * 1.5);
+    setZoom(viewState.zoom * 1.5);
     rerender();
   });
 
   document.getElementById('zoomOut').addEventListener('click', () => {
-    setZoom(getZoom() / 1.5);
+    setZoom(viewState.zoom / 1.5);
     rerender();
   });
 
@@ -365,22 +328,27 @@ function setupZoomControls() {
     rerender();
   });
 
-  // Mouse wheel zoom
+  setupMouseWheelZoom();
+  setupPanDrag();
+}
+
+function setupMouseWheelZoom() {
   document.getElementById('canvasWrap').addEventListener('wheel', (e) => {
     e.preventDefault();
     if (currentView === 'visualize') return;
     const delta = e.deltaY > 0 ? 0.9 : 1.1;
-    setZoom(getZoom() * delta, e.clientX, e.clientY);
+    setZoom(viewState.zoom * delta, e.clientX, e.clientY);
     rerender();
   }, { passive: false });
+}
 
-  // Pan with mouse drag
+function setupPanDrag() {
   const canvasWrap = document.getElementById('canvasWrap');
 
   canvasWrap.addEventListener('mousedown', (e) => {
     if (currentView === 'visualize') return;
     if (e.button === 0) {
-      setIsPanning(true);
+      viewState.isPanning = true;
       lastMouseX = e.clientX;
       lastMouseY = e.clientY;
       canvasWrap.style.cursor = 'grabbing';
@@ -388,11 +356,11 @@ function setupZoomControls() {
   });
 
   document.addEventListener('mousemove', (e) => {
-    if (getIsPanning() && currentView !== 'visualize') {
+    if (viewState.isPanning && currentView !== 'visualize') {
       const dx = e.clientX - lastMouseX;
       const dy = e.clientY - lastMouseY;
-      setPanX(getPanX() + dx);
-      setPanY(getPanY() + dy);
+      viewState.panX += dx;
+      viewState.panY += dy;
       lastMouseX = e.clientX;
       lastMouseY = e.clientY;
       rerender();
@@ -400,7 +368,7 @@ function setupZoomControls() {
   });
 
   document.addEventListener('mouseup', () => {
-    setIsPanning(false);
+    viewState.isPanning = false;
     if (currentView !== 'visualize') {
       canvasWrap.style.cursor = 'grab';
     }
@@ -417,14 +385,14 @@ function setupZoomControls() {
 
 function setupKeyboardShortcuts() {
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && getIsFullscreen()) {
+    if (e.key === 'Escape' && viewState.isFullscreen) {
       toggleFullscreen();
       rerender();
     } else if (e.key === '+' || e.key === '=') {
-      setZoom(getZoom() * 1.2);
+      setZoom(viewState.zoom * 1.2);
       rerender();
     } else if (e.key === '-') {
-      setZoom(getZoom() / 1.2);
+      setZoom(viewState.zoom / 1.2);
       rerender();
     } else if (e.key === '0') {
       resetView();
@@ -433,7 +401,7 @@ function setupKeyboardShortcuts() {
   });
 
   window.addEventListener('resize', () => {
-    if (getIsFullscreen() && currentParsed) {
+    if (viewState.isFullscreen && currentParsed) {
       const canvas = document.getElementById('canvas');
       canvas.width = window.innerWidth - 40;
       canvas.height = window.innerHeight - 40;
@@ -452,4 +420,5 @@ document.addEventListener('DOMContentLoaded', () => {
   setupZoomControls();
   setupKeyboardShortcuts();
   setupThreadPickerEvents();
+  setupExportEvents();
 });
