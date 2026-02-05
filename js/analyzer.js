@@ -7,8 +7,14 @@ const THRESHOLDS = {
   STITCH_MAX_WEARABLE: 70,
   STITCH_MAX_ABSOLUTE: 120,
   DENSITY_EXCESSIVE: 6.0,
+  DENSITY_WARNING: 4.0,
+  DENSITY_DANGER: 5.0,
+  STACKING_DENSITY_MIN: 3.0,
   TRIM_RATIO_WARN: 0.01,
   CONSECUTIVE_JUMPS_MAX: 2,
+  SHORT_BLOCK_STITCHES: 50,
+  PING_PONG_DISTANCE_MM: 20,
+  MIN_STITCH_COUNT_FOR_HOTSPOT: 5,
 };
 
 function distance(s1, s2) {
@@ -31,6 +37,20 @@ function mean(arr) {
 function percentile(arr, p) {
   const sorted = [...arr].sort((a, b) => a - b);
   return sorted[Math.floor(sorted.length * p)];
+}
+
+function isTravelMove(stitches, index) {
+  for (let j = index - 1; j >= Math.max(0, index - 3); j--) {
+    const checkStitch = stitches[j];
+    if (checkStitch.type === 'trim' || checkStitch.type === 'stop' || checkStitch.type === 'jump') {
+      return true;
+    }
+    if (checkStitch.type === 'stitch' && j < index - 1) {
+      const checkLen = distance(stitches[j - 1], checkStitch);
+      if (checkLen > 5) break;
+    }
+  }
+  return false;
 }
 
 // ============================================
@@ -86,7 +106,7 @@ function detectPingPongPatterns(colorBlocks) {
       (blockA2.centroid.y - blockA.centroid.y) * 0.1
     );
 
-    if (dist < 20) {
+    if (dist < THRESHOLDS.PING_PONG_DISTANCE_MM) {
       patterns.push({
         firstBlock: blockA.index,
         separator: colorBlocks[i + 1].index,
@@ -151,8 +171,8 @@ function analyzeColorSequencing(parsed) {
 
   const colorBlocks = buildColorBlocks(stitches, colorChanges);
 
-  // 1. SHORT COLOR BLOCKS (< 50 stitches)
-  const shortBlocks = colorBlocks.filter(b => b.stitchCount < 50);
+  // 1. SHORT COLOR BLOCKS
+  const shortBlocks = colorBlocks.filter(b => b.stitchCount < THRESHOLDS.SHORT_BLOCK_STITCHES);
 
   // 2. PING-PONG DETECTION (A->B->A pattern)
   const pingPongPatterns = detectPingPongPatterns(colorBlocks);
@@ -172,7 +192,7 @@ function analyzeColorSequencing(parsed) {
       category: 'color',
       subcategory: 'color_short',
       title: 'Short color blocks detected',
-      description: `${shortBlocks.length} color block(s) have fewer than 50 stitches`,
+      description: `${shortBlocks.length} color block(s) have fewer than ${THRESHOLDS.SHORT_BLOCK_STITCHES} stitches`,
       impact: 'Thread change overhead may outweigh benefit of separate color',
       detail: `Blocks: ${shortBlocks.map(b => `#${b.index} (${b.stitchCount} st)`).slice(0, 3).join(', ')}${shortBlocks.length > 3 ? '...' : ''}`,
     });
@@ -264,21 +284,7 @@ function analyzeStitchLengths(parsed) {
         shortStitches.push({ index: i, length: len, x: curr.x, y: curr.y });
       }
       if (len > THRESHOLDS.STITCH_MAX_WEARABLE) {
-        // Check if this is actually a travel move (follows trim, stop, or jump)
-        let isTravel = false;
-        for (let j = i - 1; j >= Math.max(0, i - 3); j--) {
-          const checkStitch = parsed.stitches[j];
-          if (checkStitch.type === 'trim' || checkStitch.type === 'stop' || checkStitch.type === 'jump') {
-            isTravel = true;
-            break;
-          }
-          if (checkStitch.type === 'stitch' && j < i - 1) {
-            const checkLen = distance(parsed.stitches[j - 1], checkStitch);
-            if (checkLen > 5) break;
-          }
-        }
-
-        if (!isTravel) {
+        if (!isTravelMove(parsed.stitches, i)) {
           longStitches.push({ index: i, length: len, x: curr.x, y: curr.y });
         }
       }
@@ -338,6 +344,51 @@ function analyzeStitchLengths(parsed) {
   return { issues, recommendations, metrics, issueLocations: { short: shortStitches, long: longStitches } };
 }
 
+function buildDensityGrid(stitches, bounds, gridSize) {
+  const cellWidth = bounds.width / gridSize;
+  const cellHeight = bounds.height / gridSize;
+  const grid = Array(gridSize).fill(null).map(() => Array(gridSize).fill(0));
+
+  for (const s of stitches) {
+    if (s.type === 'stitch') {
+      const gx = Math.min(gridSize - 1, Math.max(0, Math.floor((s.x - bounds.minX) / cellWidth)));
+      const gy = Math.min(gridSize - 1, Math.max(0, Math.floor((s.y - bounds.minY) / cellHeight)));
+      grid[gy][gx]++;
+    }
+  }
+
+  return { grid, cellWidth, cellHeight };
+}
+
+function detectDensityHotspots(densityData, cellWidth, cellHeight, bounds) {
+  const warningCells = densityData
+    .filter(d => d.density >= THRESHOLDS.DENSITY_WARNING && d.density < THRESHOLDS.DENSITY_DANGER && d.count > THRESHOLDS.MIN_STITCH_COUNT_FOR_HOTSPOT)
+    .sort((a, b) => b.density - a.density);
+
+  const hotspots = densityData
+    .filter(d => d.density >= THRESHOLDS.DENSITY_DANGER && d.count > THRESHOLDS.MIN_STITCH_COUNT_FOR_HOTSPOT)
+    .sort((a, b) => b.density - a.density);
+
+  const toLocation = (h, severity) => ({
+    x: bounds.minX + (h.x + 0.5) * cellWidth,
+    y: bounds.minY + (h.y + 0.5) * cellHeight,
+    gridX: h.x,
+    gridY: h.y,
+    density: h.density,
+    count: h.count,
+    severity,
+  });
+
+  return {
+    warningCells,
+    hotspots,
+    locations: [
+      ...hotspots.map(h => toLocation(h, 'danger')),
+      ...warningCells.map(h => toLocation(h, 'warning')),
+    ],
+  };
+}
+
 function analyzeDensity(parsed) {
   const issues = [];
   const recommendations = [];
@@ -351,23 +402,12 @@ function analyzeDensity(parsed) {
     },
   };
 
-  // High-resolution density grid (25x25 = 625 cells for detailed hotspot detection)
   const gridSize = 25;
-  const cellWidth = bounds.width / gridSize;
-  const cellHeight = bounds.height / gridSize;
-  const grid = Array(gridSize).fill(null).map(() => Array(gridSize).fill(0));
-
-  for (const s of parsed.stitches) {
-    if (s.type === 'stitch') {
-      const gx = Math.min(gridSize - 1, Math.max(0, Math.floor((s.x - bounds.minX) / cellWidth)));
-      const gy = Math.min(gridSize - 1, Math.max(0, Math.floor((s.y - bounds.minY) / cellHeight)));
-      grid[gy][gx]++;
-    }
-  }
+  const { grid, cellWidth, cellHeight } = buildDensityGrid(parsed.stitches, bounds, gridSize);
   metrics.densityGrid = grid;
   metrics.densityGridSize = gridSize;
 
-  // Density hotspot detection
+  // Compute per-cell densities
   const cellAreaMM2 = (cellWidth * 0.1) * (cellHeight * 0.1);
   const allDensities = [];
   const densityData = [];
@@ -383,71 +423,32 @@ function analyzeDensity(parsed) {
   }
 
   const sortedDensities = [...allDensities].sort((a, b) => a - b);
-  const medianDensity = sortedDensities[Math.floor(sortedDensities.length / 2)] || 0;
-  const p90Density = sortedDensities[Math.floor(sortedDensities.length * 0.9)] || 0;
-  const p95Density = sortedDensities[Math.floor(sortedDensities.length * 0.95)] || 0;
-  const maxDensity = Math.max(...allDensities, 0);
-
   metrics.densityStats = {
-    median: medianDensity,
-    p90: p90Density,
-    p95: p95Density,
-    max: maxDensity,
+    median: sortedDensities[Math.floor(sortedDensities.length / 2)] || 0,
+    p90: sortedDensities[Math.floor(sortedDensities.length * 0.9)] || 0,
+    p95: sortedDensities[Math.floor(sortedDensities.length * 0.95)] || 0,
+    max: Math.max(...allDensities, 0),
   };
 
-  // Thresholds based on real-world testing:
-  // - 4.0 stitches/mm²: Warning level - may cause issues on some fabrics
-  // - 5.0 stitches/mm²: Danger level - high risk of needle breaks, puckering
-  // TODO: Make thresholds adjustable based on fabric type
-  const DENSITY_WARNING_THRESHOLD = 4.0;
-  const DENSITY_HOTSPOT_THRESHOLD = 5.0;
-
-  const warningCells = densityData
-    .filter(d => d.density >= DENSITY_WARNING_THRESHOLD && d.density < DENSITY_HOTSPOT_THRESHOLD && d.count > 5)
-    .sort((a, b) => b.density - a.density);
-
-  const hotspots = densityData
-    .filter(d => d.density >= DENSITY_HOTSPOT_THRESHOLD && d.count > 5)
-    .sort((a, b) => b.density - a.density);
-
-  const hotspotLocations = hotspots.map(h => ({
-    x: bounds.minX + (h.x + 0.5) * cellWidth,
-    y: bounds.minY + (h.y + 0.5) * cellHeight,
-    gridX: h.x,
-    gridY: h.y,
-    density: h.density,
-    count: h.count,
-    severity: 'danger',
-  }));
-
-  const warningLocations = warningCells.map(h => ({
-    x: bounds.minX + (h.x + 0.5) * cellWidth,
-    y: bounds.minY + (h.y + 0.5) * cellHeight,
-    gridX: h.x,
-    gridY: h.y,
-    density: h.density,
-    count: h.count,
-    severity: 'warning',
-  }));
+  const { warningCells, hotspots, locations } = detectDensityHotspots(densityData, cellWidth, cellHeight, bounds);
 
   metrics.hotspots = {
     warningCount: warningCells.length,
     dangerCount: hotspots.length,
-    warningThreshold: DENSITY_WARNING_THRESHOLD,
-    dangerThreshold: DENSITY_HOTSPOT_THRESHOLD,
-    locations: [...hotspotLocations, ...warningLocations],
+    warningThreshold: THRESHOLDS.DENSITY_WARNING,
+    dangerThreshold: THRESHOLDS.DENSITY_DANGER,
+    locations,
   };
 
   if (hotspots.length > 0) {
-    const worstDensity = hotspots[0].density;
     issues.push({
       severity: 'error',
       category: 'density',
       subcategory: 'density_danger',
       title: 'Dangerous density hotspots detected',
-      description: `${hotspots.length} areas exceed ${DENSITY_HOTSPOT_THRESHOLD} stitches/mm\u00b2`,
+      description: `${hotspots.length} areas exceed ${THRESHOLDS.DENSITY_DANGER} stitches/mm\u00b2`,
       impact: 'High risk of needle breaks, thread shredding, and fabric damage',
-      detail: `Worst hotspot: ${worstDensity.toFixed(1)} stitches/mm\u00b2`,
+      detail: `Worst hotspot: ${hotspots[0].density.toFixed(1)} stitches/mm\u00b2`,
     });
     recommendations.push({
       priority: 'high',
@@ -465,7 +466,7 @@ function analyzeDensity(parsed) {
       category: 'density',
       subcategory: 'density_warning',
       title: 'High density areas detected',
-      description: `${warningCells.length} areas between ${DENSITY_WARNING_THRESHOLD}-${DENSITY_HOTSPOT_THRESHOLD} stitches/mm\u00b2`,
+      description: `${warningCells.length} areas between ${THRESHOLDS.DENSITY_WARNING}-${THRESHOLDS.DENSITY_DANGER} stitches/mm\u00b2`,
       impact: 'May cause stiff embroidery or issues on delicate fabrics',
       detail: `Consider fabric type - these areas may be fine on heavy fabrics but problematic on lighter materials`,
     });
@@ -481,7 +482,13 @@ function analyzeDensity(parsed) {
     }
   }
 
-  return { issues, recommendations, metrics, hotspotLocations };
+  return { issues, recommendations, metrics, hotspotLocations: locations.filter(l => l.severity === 'danger') };
+}
+
+function create2DGrid(size, cellFactory) {
+  return Array(size).fill(null).map(() =>
+    Array(size).fill(null).map(cellFactory)
+  );
 }
 
 function analyzeStacking(parsed) {
@@ -492,12 +499,8 @@ function analyzeStacking(parsed) {
   const overlapGridSize = 20;
   const overlapCellW = bounds.width / overlapGridSize;
   const overlapCellH = bounds.height / overlapGridSize;
-  const colorBlockGrid = Array(overlapGridSize).fill(null).map(() =>
-    Array(overlapGridSize).fill(null).map(() => new Set())
-  );
-  const colorBlockCounts = Array(overlapGridSize).fill(null).map(() =>
-    Array(overlapGridSize).fill(null).map(() => ({}))
-  );
+  const colorBlockGrid = create2DGrid(overlapGridSize, () => new Set());
+  const colorBlockCounts = create2DGrid(overlapGridSize, () => ({}));
 
   const colorGroups = getColorGroups(parsed);
 
@@ -525,9 +528,9 @@ function analyzeStacking(parsed) {
         const cellAreaMM2Stack = (overlapCellW * 0.1) * (overlapCellH * 0.1);
         const cellDensity = totalInCell / cellAreaMM2Stack;
 
-        const significantColors = [...colorsInCell].filter(c => counts[c] > 5);
+        const significantColors = [...colorsInCell].filter(c => counts[c] > THRESHOLDS.MIN_STITCH_COUNT_FOR_HOTSPOT);
 
-        if (significantColors.length > 1 && cellDensity > 3.0) {
+        if (significantColors.length > 1 && cellDensity > THRESHOLDS.STACKING_DENSITY_MIN) {
           stackedRegions.push({
             x, y,
             colors: significantColors,

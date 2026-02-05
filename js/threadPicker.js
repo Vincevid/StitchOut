@@ -55,6 +55,22 @@ function closeThreadPicker() {
   document.getElementById('threadPickerOverlay').classList.remove('active');
 }
 
+function renderGroupedSwatches(colors, groupKeyFn, groupLabelFn) {
+  let html = '';
+  let currentGroup = null;
+
+  colors.forEach(color => {
+    const groupKey = groupKeyFn(color);
+    if (groupKey !== currentGroup) {
+      currentGroup = groupKey;
+      html += `<div class="thread-family-header">${groupLabelFn(color)}</div>`;
+    }
+    html += renderSwatchHTML(color);
+  });
+
+  return html;
+}
+
 function renderThreadSwatches() {
   const container = document.getElementById('threadPickerSwatches');
   const searchTerm = document.getElementById('threadPickerSearch').value.toLowerCase();
@@ -71,7 +87,7 @@ function renderThreadSwatches() {
     );
   }
 
-  // Sort
+  // Sort and render
   if (threadPickerState.sortBy === 'family') {
     colors.sort((a, b) => {
       const aIdx = COLOR_FAMILY_ORDER.indexOf(a.family);
@@ -81,42 +97,21 @@ function renderThreadSwatches() {
       return a.number.localeCompare(b.number, undefined, { numeric: true });
     });
 
-    // Group by family with headers
-    let html = '';
-    let currentFamily = null;
-
-    colors.forEach(color => {
-      if (color.family !== currentFamily) {
-        currentFamily = color.family;
-        const familyName = currentFamily.charAt(0).toUpperCase() + currentFamily.slice(1) + 's';
-        html += `<div class="thread-family-header">${familyName}</div>`;
-      }
-      html += renderSwatchHTML(color);
-    });
-
-    container.innerHTML = html;
+    container.innerHTML = renderGroupedSwatches(colors,
+      c => c.family,
+      c => c.family.charAt(0).toUpperCase() + c.family.slice(1) + 's'
+    );
   } else {
-    // Sort by brand then number
     colors.sort((a, b) => {
       if (a.brand !== b.brand) return a.brand.localeCompare(b.brand);
       return a.number.localeCompare(b.number, undefined, { numeric: true });
     });
 
-    // Group by brand if showing all brands
     if (threadPickerState.showAllBrands) {
-      let html = '';
-      let currentBrand = null;
-
-      colors.forEach(color => {
-        if (color.brand !== currentBrand) {
-          currentBrand = color.brand;
-          const brandName = THREAD_LIBRARY.brands[currentBrand].name;
-          html += `<div class="thread-family-header">${brandName}</div>`;
-        }
-        html += renderSwatchHTML(color);
-      });
-
-      container.innerHTML = html;
+      container.innerHTML = renderGroupedSwatches(colors,
+        c => c.brand,
+        c => THREAD_LIBRARY.brands[c.brand].name
+      );
     } else {
       container.innerHTML = colors.map(c => renderSwatchHTML(c)).join('');
     }
@@ -125,11 +120,8 @@ function renderThreadSwatches() {
   // Add click handlers
   container.querySelectorAll('.thread-swatch').forEach(swatch => {
     swatch.addEventListener('click', () => {
-      const threadId = swatch.dataset.threadId;
-      const thread = findThreadById(threadId);
-      if (thread) {
-        selectThread(thread);
-      }
+      const thread = findThreadById(swatch.dataset.threadId);
+      if (thread) selectThread(thread);
     });
   });
 }

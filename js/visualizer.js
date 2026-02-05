@@ -1,6 +1,9 @@
 import { THREAD_LIBRARY } from './threadLibrary.js';
 import { openThreadPicker } from './threadPicker.js';
 
+const VISUALIZER_PADDING = 40;
+const DEFAULT_STITCHES_PER_SECOND = 100;
+
 // Default palette for color changes (when no specific color is set)
 const DEFAULT_COLOR_SEQUENCE = [
   '#2d5a27', // Forest Green
@@ -25,7 +28,7 @@ let vizState = {
   colors: [],
   bgColor: '#ffffff',
   lastFrameTime: 0,
-  stitchesPerSecond: 100,
+  stitchesPerSecond: DEFAULT_STITCHES_PER_SECOND,
 };
 
 // Track thread info for each color (null = custom hex)
@@ -68,12 +71,7 @@ function updateColorPickersUI() {
 
   container.innerHTML = vizState.colors.map((color, i) => {
     const threadInfo = vizThreadInfo[i];
-    let infoText;
-    if (threadInfo) {
-      infoText = `#${threadInfo.number} ${threadInfo.name}`;
-    } else {
-      infoText = color.toUpperCase();
-    }
+    const infoText = threadInfo ? `#${threadInfo.number} ${threadInfo.name}` : color.toUpperCase();
 
     return `
     <div class="viz-color-item">
@@ -174,15 +172,16 @@ function getColorForStitch(stitchIndex) {
   if (!vizState.parsed) return vizState.colors[0] || '#000000';
 
   const colorChanges = [0, ...vizState.parsed.colorChanges];
-  let colorIdx = 0;
 
-  for (let i = 0; i < colorChanges.length; i++) {
-    if (stitchIndex >= colorChanges[i]) {
-      colorIdx = i;
-    }
+  // Binary search for the color segment containing stitchIndex
+  let lo = 0, hi = colorChanges.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >>> 1;
+    if (colorChanges[mid] <= stitchIndex) lo = mid;
+    else hi = mid - 1;
   }
 
-  return vizState.colors[colorIdx] || DEFAULT_COLOR_SEQUENCE[colorIdx % DEFAULT_COLOR_SEQUENCE.length];
+  return vizState.colors[lo] || DEFAULT_COLOR_SEQUENCE[lo % DEFAULT_COLOR_SEQUENCE.length];
 }
 
 function renderVisualizerFrame() {
@@ -197,7 +196,7 @@ function renderVisualizerFrame() {
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   // Calculate scale to fit design with padding
-  const padding = 40;
+  const padding = VISUALIZER_PADDING;
   const scaleX = (canvas.width - padding * 2) / bounds.width;
   const scaleY = (canvas.height - padding * 2) / bounds.height;
   const scale = Math.min(scaleX, scaleY);

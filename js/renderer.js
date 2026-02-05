@@ -1,13 +1,28 @@
 import { getColorGroups } from './expParser.js';
 import { DEFAULT_COLOR_SEQUENCE } from './visualizer.js';
 
+// Named constants
+const CANVAS_PADDING = 20;
+const ZOOM_MIN = 0.5;
+const ZOOM_MAX = 20;
+const DEFAULT_CANVAS_SIZE = 700;
+const GRID_UNITS_PER_MM = 10;
+const LEGEND_LINE_HEIGHT = 15;
+const ZOOM_THRESHOLD_GRID = 2;
+const ZOOM_THRESHOLD_DETAIL = 2;
+const ZOOM_THRESHOLD_LABELS = 3;
+
 // Renderer state
 export const viewState = { zoom: 1, panX: 0, panY: 0, isPanning: false, isFullscreen: false };
+
+function calcStitchLineWidth() {
+  return Math.max(0.5, Math.min(2, viewState.zoom * 0.8));
+}
 
 function render(parsed, canvas, view = 'normal', report = null) {
   const ctx = canvas.getContext('2d');
   const { bounds } = parsed;
-  const padding = 20;
+  const padding = CANVAS_PADDING;
 
   // Base scale to fit design in canvas
   const scaleX = (canvas.width - padding * 2) / bounds.width;
@@ -26,7 +41,7 @@ function render(parsed, canvas, view = 'normal', report = null) {
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   // Draw grid at high zoom levels
-  if (viewState.zoom >= 2) {
+  if (viewState.zoom >= ZOOM_THRESHOLD_GRID) {
     drawGrid(ctx, canvas, scale, offsetX, offsetY, bounds);
   }
 
@@ -108,7 +123,7 @@ function drawHotspotMarkers(ctx, hotspots, scale, offsetX, offsetY) {
     ctx.stroke();
 
     // Show density value at high zoom
-    if (viewState.zoom >= 2) {
+    if (viewState.zoom >= ZOOM_THRESHOLD_DETAIL) {
       ctx.font = `bold ${Math.max(10, viewState.zoom * 3)}px sans-serif`;
       ctx.fillStyle = '#991b1b';
       ctx.fillText(`${hotspot.density.toFixed(1)}`, hx + size + 3, hy + 4);
@@ -116,13 +131,70 @@ function drawHotspotMarkers(ctx, hotspots, scale, offsetX, offsetY) {
   }
 }
 
+// Legend swatch renderers — each returns true if it handles the label itself (skips default label)
+const LEGEND_RENDERERS = {
+  'circle': (ctx, item, yPos) => {
+    ctx.fillStyle = item.color;
+    ctx.beginPath();
+    ctx.arc(18, yPos, 6, 0, Math.PI * 2);
+    ctx.fill();
+  },
+  'stroke-circle': (ctx, item, yPos) => {
+    ctx.strokeStyle = item.color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(18, yPos, 5, 0, Math.PI * 2);
+    ctx.stroke();
+    if (item.fillColor) { ctx.fillStyle = item.fillColor; ctx.fill(); }
+  },
+  'stroke-circle-x': (ctx, item, yPos) => {
+    LEGEND_RENDERERS['stroke-circle'](ctx, item, yPos);
+    ctx.strokeStyle = item.xColor || item.color;
+    ctx.beginPath();
+    ctx.moveTo(15, yPos - 3); ctx.lineTo(21, yPos + 3);
+    ctx.moveTo(21, yPos - 3); ctx.lineTo(15, yPos + 3);
+    ctx.stroke();
+  },
+  'rect': (ctx, item, yPos) => {
+    ctx.fillStyle = item.color;
+    ctx.fillRect(10, yPos - 6, 30, 12);
+    if (item.xMark) {
+      ctx.strokeStyle = item.xColor || item.color;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(18, yPos - 3); ctx.lineTo(28, yPos + 3);
+      ctx.moveTo(28, yPos - 3); ctx.lineTo(18, yPos + 3);
+      ctx.stroke();
+    }
+  },
+  'fill-rect': (ctx, item, yPos) => {
+    ctx.fillStyle = item.color;
+    ctx.fillRect(12, yPos - 5, 16, 12);
+  },
+  'stroke-rect': (ctx, item, yPos) => {
+    ctx.strokeStyle = item.color;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(12, yPos - 5, 16, 12);
+  },
+  'text-only': (ctx, item, yPos) => {
+    ctx.fillStyle = item.textColor || '#666';
+    ctx.font = item.font || '9px sans-serif';
+    ctx.fillText(item.label, 10, yPos + 4);
+    ctx.font = '11px sans-serif';
+    return true;
+  },
+  'header': (ctx, item, yPos) => {
+    ctx.font = 'bold 11px sans-serif';
+    ctx.fillStyle = '#333';
+    ctx.fillText(item.label, 10, yPos + 4);
+    ctx.font = '11px sans-serif';
+    return true;
+  },
+};
+
 function drawLegend(ctx, items) {
-  const lineHeight = 15;
-  const legendHeight = 10 + items.length * lineHeight + 5;
-  const legendWidth = Math.max(145, ...items.map(item => {
-    // Rough width estimate: label length * 6.5 + swatch + padding
-    return item.label.length * 6.5 + 45;
-  }));
+  const legendHeight = 10 + items.length * LEGEND_LINE_HEIGHT + 5;
+  const legendWidth = Math.max(145, ...items.map(item => item.label.length * 6.5 + 45));
 
   ctx.fillStyle = 'rgba(255,255,255,0.95)';
   ctx.fillRect(5, 5, legendWidth, legendHeight);
@@ -133,79 +205,15 @@ function drawLegend(ctx, items) {
   let yPos = 20;
 
   for (const item of items) {
-    if (item.type === 'circle') {
-      ctx.fillStyle = item.color;
-      ctx.beginPath();
-      ctx.arc(18, yPos, 6, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (item.type === 'stroke-circle') {
-      ctx.strokeStyle = item.color;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(18, yPos, 5, 0, Math.PI * 2);
-      ctx.stroke();
-      if (item.fillColor) {
-        ctx.fillStyle = item.fillColor;
-        ctx.fill();
+    const renderer = LEGEND_RENDERERS[item.type];
+    if (renderer) {
+      const handledLabel = renderer(ctx, item, yPos);
+      if (!handledLabel) {
+        ctx.fillStyle = '#333';
+        ctx.fillText(item.label, 30, yPos + 4);
       }
-    } else if (item.type === 'stroke-circle-x') {
-      ctx.strokeStyle = item.color;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(18, yPos, 5, 0, Math.PI * 2);
-      ctx.stroke();
-      if (item.fillColor) {
-        ctx.fillStyle = item.fillColor;
-        ctx.fill();
-      }
-      // X mark
-      ctx.strokeStyle = item.xColor || item.color;
-      ctx.beginPath();
-      ctx.moveTo(15, yPos - 3);
-      ctx.lineTo(21, yPos + 3);
-      ctx.moveTo(21, yPos - 3);
-      ctx.lineTo(15, yPos + 3);
-      ctx.stroke();
-    } else if (item.type === 'rect') {
-      ctx.fillStyle = item.color;
-      ctx.fillRect(10, yPos - 6, 30, 12);
-      if (item.xMark) {
-        ctx.strokeStyle = item.xColor || item.color;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(18, yPos - 3);
-        ctx.lineTo(28, yPos + 3);
-        ctx.moveTo(28, yPos - 3);
-        ctx.lineTo(18, yPos + 3);
-        ctx.stroke();
-      }
-    } else if (item.type === 'fill-rect') {
-      ctx.fillStyle = item.color;
-      ctx.fillRect(12, yPos - 5, 16, 12);
-    } else if (item.type === 'stroke-rect') {
-      ctx.strokeStyle = item.color;
-      ctx.lineWidth = 2;
-      ctx.strokeRect(12, yPos - 5, 16, 12);
-    } else if (item.type === 'text-only') {
-      // No swatch, just text
-      ctx.fillStyle = item.textColor || '#666';
-      ctx.font = item.font || '9px sans-serif';
-      ctx.fillText(item.label, 10, yPos + 4);
-      yPos += lineHeight;
-      ctx.font = '11px sans-serif';
-      continue;
-    } else if (item.type === 'header') {
-      ctx.font = 'bold 11px sans-serif';
-      ctx.fillStyle = '#333';
-      ctx.fillText(item.label, 10, yPos + 4);
-      yPos += lineHeight;
-      ctx.font = '11px sans-serif';
-      continue;
     }
-
-    ctx.fillStyle = '#333';
-    ctx.fillText(item.label, 30, yPos + 4);
-    yPos += lineHeight;
+    yPos += LEGEND_LINE_HEIGHT;
   }
 }
 
@@ -237,7 +245,7 @@ function drawGrid(ctx, canvas, scale, offsetX, offsetY, bounds) {
   ctx.lineWidth = 0.5;
 
   // Draw 1mm grid lines
-  const gridSpacing = 10 * scale; // 10 units = 1mm
+  const gridSpacing = GRID_UNITS_PER_MM * scale;
 
   if (gridSpacing > 10) { // Only draw if grid lines are reasonably spaced
     ctx.beginPath();
@@ -261,9 +269,7 @@ function drawGrid(ctx, canvas, scale, offsetX, offsetY, bounds) {
 
 function renderNormalView(ctx, parsed, scale, offsetX, offsetY) {
   const groups = getColorGroups(parsed);
-  const lineWidth = Math.max(0.5, Math.min(2, viewState.zoom * 0.8));
-
-  drawColorGroups(ctx, groups, scale, offsetX, offsetY, { lineWidth });
+  drawColorGroups(ctx, groups, scale, offsetX, offsetY, { lineWidth: calcStitchLineWidth() });
 
   // Draw stitch points at high zoom
   if (viewState.zoom >= 4) {
@@ -284,8 +290,7 @@ function renderSequenceView(ctx, parsed, scale, offsetX, offsetY) {
   const stitches = parsed.stitches.filter(s => s.type === 'stitch');
   const total = stitches.length;
 
-  const lineWidth = Math.max(0.5, Math.min(2, viewState.zoom * 0.8));
-  ctx.lineWidth = lineWidth;
+  ctx.lineWidth = calcStitchLineWidth();
 
   for (let i = 1; i < stitches.length; i++) {
     const prev = stitches[i - 1];
@@ -388,9 +393,7 @@ function renderDensityView(ctx, parsed, report, scale, offsetX, offsetY, canvas)
 function renderStackingView(ctx, parsed, report, scale, offsetX, offsetY, bounds) {
   // Draw base design with each color clearly visible
   const groups = getColorGroups(parsed);
-  const lineWidth = Math.max(0.5, Math.min(2, viewState.zoom * 0.8));
-
-  drawColorGroups(ctx, groups, scale, offsetX, offsetY, { alpha: 0.4, lineWidth });
+  drawColorGroups(ctx, groups, scale, offsetX, offsetY, { alpha: 0.4, lineWidth: calcStitchLineWidth() });
 
   // Highlight stacked regions
   const stackedCells = report.metrics.stacking?.stackedCells || [];
@@ -420,7 +423,7 @@ function renderStackingView(ctx, parsed, report, scale, offsetX, offsetY, bounds
       }
 
       // Show density at high zoom
-      if (viewState.zoom >= 2) {
+      if (viewState.zoom >= ZOOM_THRESHOLD_DETAIL) {
         ctx.fillStyle = '#fff';
         ctx.font = `${Math.max(8, viewState.zoom * 3)}px sans-serif`;
         ctx.fillText(
@@ -441,199 +444,171 @@ function renderStackingView(ctx, parsed, report, scale, offsetX, offsetY, bounds
   ]);
 }
 
+function drawIssueStitches(ctx, locations, stitches, scale, offsetX, offsetY, style) {
+  if (!locations || locations.length === 0) return;
+
+  ctx.strokeStyle = style.strokeColor;
+  ctx.lineWidth = Math.max(3, viewState.zoom * 1.5);
+  ctx.lineCap = 'round';
+
+  for (const loc of locations) {
+    const idx = loc.index;
+    if (idx > 0 && idx < stitches.length) {
+      const prev = stitches[idx - 1];
+      const curr = stitches[idx];
+      ctx.beginPath();
+      ctx.moveTo(prev.x * scale + offsetX, transformY(prev.y, scale, offsetY));
+      ctx.lineTo(curr.x * scale + offsetX, transformY(curr.y, scale, offsetY));
+      ctx.stroke();
+
+      // Draw endpoint dots
+      ctx.fillStyle = style.dotColor;
+      ctx.beginPath();
+      if (style.drawBothDots) {
+        ctx.arc(prev.x * scale + offsetX, transformY(prev.y, scale, offsetY), Math.max(2, viewState.zoom), 0, Math.PI * 2);
+      }
+      ctx.arc(curr.x * scale + offsetX, transformY(curr.y, scale, offsetY), Math.max(2, viewState.zoom), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  if (viewState.zoom >= ZOOM_THRESHOLD_LABELS) {
+    drawIssueLabels(ctx, locations, stitches, scale, offsetX, offsetY, style.labelOptions);
+  }
+}
+
+function drawIssueHotspots(ctx, hotspots, scale, offsetX, offsetY) {
+  for (const hotspot of hotspots) {
+    const sx = hotspot.x * scale + offsetX;
+    const sy = transformY(hotspot.y, scale, offsetY);
+    const size = Math.max(10, viewState.zoom * 5);
+
+    const isDanger = hotspot.severity === 'danger';
+    const color = isDanger ? '220, 38, 38' : '251, 146, 60';
+
+    // Draw highlight circle
+    ctx.strokeStyle = `rgba(${color}, 0.9)`;
+    ctx.lineWidth = isDanger ? 3 : 2;
+    ctx.beginPath();
+    ctx.arc(sx, sy, size, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Inner fill
+    ctx.fillStyle = `rgba(${color}, 0.3)`;
+    ctx.beginPath();
+    ctx.arc(sx, sy, size, 0, Math.PI * 2);
+    ctx.fill();
+
+    // X mark for danger spots
+    if (isDanger) {
+      ctx.strokeStyle = `rgba(${color}, 1)`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(sx - size * 0.4, sy - size * 0.4);
+      ctx.lineTo(sx + size * 0.4, sy + size * 0.4);
+      ctx.moveTo(sx + size * 0.4, sy - size * 0.4);
+      ctx.lineTo(sx - size * 0.4, sy + size * 0.4);
+      ctx.stroke();
+    }
+
+    // Draw density label at high zoom
+    if (viewState.zoom >= ZOOM_THRESHOLD_LABELS) {
+      ctx.font = `${isDanger ? 'bold ' : ''}${Math.max(9, viewState.zoom * 2.5)}px sans-serif`;
+      ctx.fillStyle = isDanger ? '#991b1b' : '#c2410c';
+      ctx.fillText(`${hotspot.density.toFixed(1)}/mm\u00b2`, sx + size + 2, sy + 3);
+    }
+  }
+}
+
+function drawIssueMarkersLowZoom(ctx, parsed, report, scale, offsetX, offsetY) {
+  ctx.globalAlpha = 0.3;
+  renderNormalView(ctx, parsed, scale, offsetX, offsetY);
+  ctx.globalAlpha = 1;
+
+  const shortSize = Math.max(3, 3 * viewState.zoom);
+  const longSize = Math.max(5, 5 * viewState.zoom);
+  const hotspotSize = Math.max(6, 6 * viewState.zoom);
+
+  if (report.issueLocations.short) {
+    ctx.fillStyle = 'rgba(59, 130, 246, 0.8)';
+    for (const loc of report.issueLocations.short) {
+      ctx.beginPath();
+      ctx.arc(loc.x * scale + offsetX, transformY(loc.y, scale, offsetY), shortSize, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  if (report.issueLocations.long) {
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.8)';
+    for (const loc of report.issueLocations.long) {
+      ctx.beginPath();
+      ctx.arc(loc.x * scale + offsetX, transformY(loc.y, scale, offsetY), longSize, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  const hotspots = report.issueLocations.hotspots || [];
+  for (const hotspot of hotspots) {
+    const sx = hotspot.x * scale + offsetX;
+    const sy = transformY(hotspot.y, scale, offsetY);
+    const isDanger = hotspot.severity === 'danger';
+    const size = isDanger ? hotspotSize * 1.2 : hotspotSize;
+    const color = isDanger ? '220, 38, 38' : '251, 146, 60';
+
+    ctx.strokeStyle = `rgba(${color}, 0.9)`;
+    ctx.lineWidth = isDanger ? 3 : 2;
+    ctx.beginPath();
+    ctx.arc(sx, sy, size, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = `rgba(${color}, 0.3)`;
+    ctx.fill();
+  }
+}
+
 function renderIssuesView(ctx, parsed, report, scale, offsetX, offsetY) {
-  // At high zoom (>200%), show actual problem stitches instead of circles
-  const showActualStitches = viewState.zoom > 2;
+  const showActualStitches = viewState.zoom > ZOOM_THRESHOLD_DETAIL;
 
   if (showActualStitches) {
-    // First draw non-problem stitches faintly
     const groups = getColorGroups(parsed);
-    const lineWidth = Math.max(0.5, Math.min(2, viewState.zoom * 0.8));
-    drawColorGroups(ctx, groups, scale, offsetX, offsetY, { alpha: 0.15, lineWidth, color: '#888' });
+    drawColorGroups(ctx, groups, scale, offsetX, offsetY, { alpha: 0.15, lineWidth: calcStitchLineWidth(), color: '#888' });
 
-    // Draw problem stitches with thick colored lines
     const stitches = parsed.stitches;
 
-    // Draw short stitches (blue)
-    if (report.issueLocations.short && report.issueLocations.short.length > 0) {
-      ctx.strokeStyle = 'rgba(59, 130, 246, 0.9)';
-      ctx.lineWidth = Math.max(3, viewState.zoom * 1.5);
-      ctx.lineCap = 'round';
+    drawIssueStitches(ctx, report.issueLocations.short, stitches, scale, offsetX, offsetY, {
+      strokeColor: 'rgba(59, 130, 246, 0.9)',
+      dotColor: 'rgba(59, 130, 246, 1)',
+      drawBothDots: false,
+      labelOptions: {
+        color: '#1d4ed8',
+        bgColor: 'rgba(255, 255, 255, 0.85)',
+        labelFn: (loc, st, sc, ox, oy) => {
+          const curr = st[loc.index];
+          return { x: curr.x * sc + ox + 4, y: transformY(curr.y, sc, oy) };
+        },
+        formatLabel: (loc) => `#${loc.index} (${(loc.length * 0.1).toFixed(2)}mm)`,
+      },
+    });
 
-      for (const loc of report.issueLocations.short) {
-        const idx = loc.index;
-        if (idx > 0 && idx < stitches.length) {
-          const prev = stitches[idx - 1];
-          const curr = stitches[idx];
-          ctx.beginPath();
-          ctx.moveTo(prev.x * scale + offsetX, transformY(prev.y, scale, offsetY));
-          ctx.lineTo(curr.x * scale + offsetX, transformY(curr.y, scale, offsetY));
-          ctx.stroke();
+    drawIssueStitches(ctx, report.issueLocations.long, stitches, scale, offsetX, offsetY, {
+      strokeColor: 'rgba(239, 68, 68, 0.9)',
+      dotColor: 'rgba(239, 68, 68, 1)',
+      drawBothDots: true,
+      labelOptions: {
+        color: '#b91c1c',
+        bgColor: 'rgba(255, 255, 255, 0.85)',
+        labelFn: (loc, st, sc, ox, oy) => {
+          const prev = st[loc.index - 1];
+          const curr = st[loc.index];
+          return { x: ((prev.x + curr.x) / 2) * sc + ox + 3, y: transformY((prev.y + curr.y) / 2, sc, oy) };
+        },
+        formatLabel: (loc) => `#${loc.index} (${(loc.length * 0.1).toFixed(1)}mm)`,
+      },
+    });
 
-          // Draw endpoint dots
-          ctx.fillStyle = 'rgba(59, 130, 246, 1)';
-          ctx.beginPath();
-          ctx.arc(curr.x * scale + offsetX, transformY(curr.y, scale, offsetY), Math.max(2, viewState.zoom), 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-
-      // Draw stitch index and length labels at high zoom
-      if (viewState.zoom >= 3) {
-        drawIssueLabels(ctx, report.issueLocations.short, stitches, scale, offsetX, offsetY, {
-          color: '#1d4ed8',
-          bgColor: 'rgba(255, 255, 255, 0.85)',
-          labelFn: (loc, st, sc, ox, oy) => {
-            const curr = st[loc.index];
-            return { x: curr.x * sc + ox + 4, y: transformY(curr.y, sc, oy) };
-          },
-          formatLabel: (loc) => `#${loc.index} (${(loc.length * 0.1).toFixed(2)}mm)`,
-        });
-      }
-    }
-
-    // Draw long stitches (red)
-    if (report.issueLocations.long && report.issueLocations.long.length > 0) {
-      ctx.strokeStyle = 'rgba(239, 68, 68, 0.9)';
-      ctx.lineWidth = Math.max(3, viewState.zoom * 1.5);
-      ctx.lineCap = 'round';
-
-      for (const loc of report.issueLocations.long) {
-        const idx = loc.index;
-        if (idx > 0 && idx < stitches.length) {
-          const prev = stitches[idx - 1];
-          const curr = stitches[idx];
-          ctx.beginPath();
-          ctx.moveTo(prev.x * scale + offsetX, transformY(prev.y, scale, offsetY));
-          ctx.lineTo(curr.x * scale + offsetX, transformY(curr.y, scale, offsetY));
-          ctx.stroke();
-
-          // Draw endpoint dots
-          ctx.fillStyle = 'rgba(239, 68, 68, 1)';
-          ctx.beginPath();
-          ctx.arc(prev.x * scale + offsetX, transformY(prev.y, scale, offsetY), Math.max(2, viewState.zoom), 0, Math.PI * 2);
-          ctx.arc(curr.x * scale + offsetX, transformY(curr.y, scale, offsetY), Math.max(2, viewState.zoom), 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-
-      // Draw stitch index and length labels at high zoom
-      if (viewState.zoom >= 3) {
-        drawIssueLabels(ctx, report.issueLocations.long, stitches, scale, offsetX, offsetY, {
-          color: '#b91c1c',
-          bgColor: 'rgba(255, 255, 255, 0.85)',
-          labelFn: (loc, st, sc, ox, oy) => {
-            const prev = st[loc.index - 1];
-            const curr = st[loc.index];
-            return {
-              x: ((prev.x + curr.x) / 2) * sc + ox + 3,
-              y: transformY((prev.y + curr.y) / 2, sc, oy),
-            };
-          },
-          formatLabel: (loc) => `#${loc.index} (${(loc.length * 0.1).toFixed(1)}mm)`,
-        });
-      }
-    }
-
-    // Draw density hotspots (warning = orange, danger = red)
     const hotspots = report.issueLocations.hotspots || [];
-    if (hotspots.length > 0) {
-      for (const hotspot of hotspots) {
-        const sx = hotspot.x * scale + offsetX;
-        const sy = transformY(hotspot.y, scale, offsetY);
-        const size = Math.max(10, viewState.zoom * 5);
-
-        const isDanger = hotspot.severity === 'danger';
-        const color = isDanger ? '220, 38, 38' : '251, 146, 60';
-
-        // Draw highlight circle
-        ctx.strokeStyle = `rgba(${color}, 0.9)`;
-        ctx.lineWidth = isDanger ? 3 : 2;
-        ctx.beginPath();
-        ctx.arc(sx, sy, size, 0, Math.PI * 2);
-        ctx.stroke();
-
-        // Inner fill
-        ctx.fillStyle = `rgba(${color}, 0.3)`;
-        ctx.beginPath();
-        ctx.arc(sx, sy, size, 0, Math.PI * 2);
-        ctx.fill();
-
-        // X mark for danger spots
-        if (isDanger) {
-          ctx.strokeStyle = `rgba(${color}, 1)`;
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.moveTo(sx - size * 0.4, sy - size * 0.4);
-          ctx.lineTo(sx + size * 0.4, sy + size * 0.4);
-          ctx.moveTo(sx + size * 0.4, sy - size * 0.4);
-          ctx.lineTo(sx - size * 0.4, sy + size * 0.4);
-          ctx.stroke();
-        }
-
-        // Draw density label at high zoom
-        if (viewState.zoom >= 3) {
-          ctx.font = `${isDanger ? 'bold ' : ''}${Math.max(9, viewState.zoom * 2.5)}px sans-serif`;
-          ctx.fillStyle = isDanger ? '#991b1b' : '#c2410c';
-          ctx.fillText(`${hotspot.density.toFixed(1)}/mm\u00b2`, sx + size + 2, sy + 3);
-        }
-      }
-    }
-
+    if (hotspots.length > 0) drawIssueHotspots(ctx, hotspots, scale, offsetX, offsetY);
   } else {
-    // Low zoom: use circle markers (original behavior)
-    ctx.globalAlpha = 0.3;
-    renderNormalView(ctx, parsed, scale, offsetX, offsetY);
-    ctx.globalAlpha = 1;
-
-    // Size markers based on zoom
-    const shortSize = Math.max(3, 3 * viewState.zoom);
-    const longSize = Math.max(5, 5 * viewState.zoom);
-    const hotspotSize = Math.max(6, 6 * viewState.zoom);
-
-    // Highlight short stitches (blue circles)
-    if (report.issueLocations.short) {
-      ctx.fillStyle = 'rgba(59, 130, 246, 0.8)';
-      for (const loc of report.issueLocations.short) {
-        const sx = loc.x * scale + offsetX;
-        const sy = transformY(loc.y, scale, offsetY);
-        ctx.beginPath();
-        ctx.arc(sx, sy, shortSize, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    // Highlight long stitches (red circles)
-    if (report.issueLocations.long) {
-      ctx.fillStyle = 'rgba(239, 68, 68, 0.8)';
-      for (const loc of report.issueLocations.long) {
-        const sx = loc.x * scale + offsetX;
-        const sy = transformY(loc.y, scale, offsetY);
-        ctx.beginPath();
-        ctx.arc(sx, sy, longSize, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    // Highlight density hotspots (warning = orange, danger = red)
-    const hotspots = report.issueLocations.hotspots || [];
-    if (hotspots.length > 0) {
-      for (const hotspot of hotspots) {
-        const sx = hotspot.x * scale + offsetX;
-        const sy = transformY(hotspot.y, scale, offsetY);
-        const isDanger = hotspot.severity === 'danger';
-        const size = isDanger ? hotspotSize * 1.2 : hotspotSize;
-        const color = isDanger ? '220, 38, 38' : '251, 146, 60';
-
-        ctx.strokeStyle = `rgba(${color}, 0.9)`;
-        ctx.lineWidth = isDanger ? 3 : 2;
-        ctx.beginPath();
-        ctx.arc(sx, sy, size, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.fillStyle = `rgba(${color}, 0.3)`;
-        ctx.fill();
-      }
-    }
+    drawIssueMarkersLowZoom(ctx, parsed, report, scale, offsetX, offsetY);
   }
 
   // Legend (always show)
@@ -661,7 +636,7 @@ function renderIssuesView(ctx, parsed, report, scale, offsetX, offsetY) {
 function setZoom(newZoom, centerX, centerY) {
   const canvas = document.getElementById('canvas');
   const oldZoom = viewState.zoom;
-  viewState.zoom = Math.max(0.5, Math.min(20, newZoom));
+  viewState.zoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, newZoom));
 
   // Adjust pan to zoom toward mouse position
   if (centerX !== undefined && centerY !== undefined) {
@@ -702,8 +677,8 @@ function toggleFullscreen() {
   } else {
     canvasWrap.classList.remove('fullscreen');
     closeBtn.classList.remove('visible');
-    canvas.width = 700;
-    canvas.height = 700;
+    canvas.width = DEFAULT_CANVAS_SIZE;
+    canvas.height = DEFAULT_CANVAS_SIZE;
   }
 }
 

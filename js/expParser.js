@@ -1,7 +1,8 @@
-const CTRL = 0x80;
-const STOP = 0x01;
-const JUMP = 0x02;
-const TRIM = 0x04;
+// EXP binary format control bytes (first byte = CTRL, second byte = command)
+const CTRL = 0x80; // Control byte prefix — signals a non-stitch command follows
+const STOP = 0x01; // Color change / stop command
+const JUMP = 0x02; // Jump (needle up move) — next 2 bytes are signed dx, dy
+const TRIM = 0x04; // Trim thread — next 2 bytes are signed dx, dy
 
 function toSigned(byte) {
   return byte > 127 ? byte - 256 : byte;

@@ -6,6 +6,8 @@ import { setupThreadPickerEvents } from './threadPicker.js';
 import { setupExportEvents } from './export.js';
 import { initAnalytics, trackEvent } from './analytics.js';
 
+const DEFAULT_CANVAS_SIZE = 700;
+
 // ============================================
 // Global App State
 // ============================================
@@ -64,6 +66,39 @@ function getScoreLabel(score) {
   if (score >= 80) return 'Well Optimized Design';
   if (score >= 60) return 'Room for Improvement';
   return 'Needs Attention';
+}
+
+function renderIssueCard({ issue, recommendation }) {
+  let stitchIndices = '';
+  if (issue.locations && issue.locations.length > 0) {
+    const indices = issue.locations.slice(0, 8).map(loc => `#${loc.index}`);
+    const more = issue.locations.length > 8 ? ` +${issue.locations.length - 8} more` : '';
+    stitchIndices = `<div class="issue-stitch-indices">\uD83D\uDCCD ${indices.join(', ')}${more}</div>`;
+  }
+
+  return `
+    <div class="issue-solution-card ${issue.severity}">
+      <div class="issue-section">
+        <div class="issue-section-header">
+          <div class="issue-section-icon">${issue.severity === 'error' ? '\u2715' : issue.severity === 'warning' ? '!' : 'i'}</div>
+          <div class="issue-section-title">${issue.title}</div>
+        </div>
+        <div class="issue-section-desc">${issue.description}</div>
+        ${stitchIndices}
+        <div class="issue-section-impact">\u26A1 ${issue.impact}</div>
+      </div>
+      ${recommendation ? `
+        <div class="solution-section">
+          <div class="solution-header">
+            <span class="solution-header-icon">\uD83D\uDCA1</span>
+            <span>Solution</span>
+          </div>
+          <div class="solution-action">${recommendation.action}</div>
+          <div class="solution-benefit">\u2713 ${recommendation.benefit}</div>
+        </div>
+      ` : ''}
+    </div>
+  `;
 }
 
 // ============================================
@@ -127,37 +162,7 @@ function updateUI(report, parsed) {
       </div>
     `;
   } else {
-    issuesSolutionsList.innerHTML = `<div class="issues-list">` + issueRecommendationPairs.map(({ issue, recommendation }) => {
-      let stitchIndices = '';
-      if (issue.locations && issue.locations.length > 0) {
-        const indices = issue.locations.slice(0, 8).map(loc => `#${loc.index}`);
-        const more = issue.locations.length > 8 ? ` +${issue.locations.length - 8} more` : '';
-        stitchIndices = `<div class="issue-stitch-indices">\uD83D\uDCCD ${indices.join(', ')}${more}</div>`;
-      }
-
-      return `
-      <div class="issue-solution-card ${issue.severity}">
-        <div class="issue-section">
-          <div class="issue-section-header">
-            <div class="issue-section-icon">${issue.severity === 'error' ? '\u2715' : issue.severity === 'warning' ? '!' : 'i'}</div>
-            <div class="issue-section-title">${issue.title}</div>
-          </div>
-          <div class="issue-section-desc">${issue.description}</div>
-          ${stitchIndices}
-          <div class="issue-section-impact">\u26A1 ${issue.impact}</div>
-        </div>
-        ${recommendation ? `
-          <div class="solution-section">
-            <div class="solution-header">
-              <span class="solution-header-icon">\uD83D\uDCA1</span>
-              <span>Solution</span>
-            </div>
-            <div class="solution-action">${recommendation.action}</div>
-            <div class="solution-benefit">\u2713 ${recommendation.benefit}</div>
-          </div>
-        ` : ''}
-      </div>
-    `}).join('') + `</div>`;
+    issuesSolutionsList.innerHTML = `<div class="issues-list">${issueRecommendationPairs.map(renderIssueCard).join('')}</div>`;
   }
 
   // Render preview
@@ -182,48 +187,68 @@ function rerender() {
 // ============================================
 // Event Setup Functions
 // ============================================
+function addDropHandlers(element, onDrop) {
+  element.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    element.classList.add('dragover');
+  });
+  element.addEventListener('dragleave', () => {
+    element.classList.remove('dragover');
+  });
+  element.addEventListener('drop', (e) => {
+    e.preventDefault();
+    element.classList.remove('dragover');
+    if (e.dataTransfer.files.length) onDrop(e.dataTransfer.files[0]);
+  });
+}
+
 function setupFileUpload() {
-  const dropZoneMain = document.getElementById('dropZoneMain');
-  const dropZone = document.getElementById('dropZone');
-  const fileInput = document.getElementById('fileInput');
-  const fileInput2 = document.getElementById('fileInput2');
+  addDropHandlers(document.getElementById('dropZoneMain'), handleFile);
+  addDropHandlers(document.getElementById('dropZone'), handleFile);
 
-  dropZoneMain.addEventListener('dragover', (e) => {
-    e.preventDefault();
-    dropZoneMain.classList.add('dragover');
-  });
-  dropZoneMain.addEventListener('dragleave', () => {
-    dropZoneMain.classList.remove('dragover');
-  });
-  dropZoneMain.addEventListener('drop', (e) => {
-    e.preventDefault();
-    dropZoneMain.classList.remove('dragover');
-    if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
-  });
-
-  fileInput.addEventListener('change', (e) => {
+  document.getElementById('fileInput').addEventListener('change', (e) => {
     if (e.target.files.length) handleFile(e.target.files[0]);
   });
 
-  // Compact drop zone in header
-  dropZone.addEventListener('dragover', (e) => {
-    e.preventDefault();
-    dropZone.classList.add('dragover');
-  });
-  dropZone.addEventListener('dragleave', () => {
-    dropZone.classList.remove('dragover');
-  });
-  dropZone.addEventListener('drop', (e) => {
-    e.preventDefault();
-    dropZone.classList.remove('dragover');
-    if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
-  });
-
+  const fileInput2 = document.getElementById('fileInput2');
   if (fileInput2) {
     fileInput2.addEventListener('change', (e) => {
       if (e.target.files.length) handleFile(e.target.files[0]);
     });
   }
+}
+
+function activateVisualizeMode() {
+  document.getElementById('visualizerControls').style.display = 'block';
+  document.getElementById('zoomControls').style.display = 'none';
+  const zoomHint = document.getElementById('zoomHint');
+  if (zoomHint) zoomHint.style.display = 'none';
+
+  const canvas = document.getElementById('canvas');
+  canvas.width = DEFAULT_CANVAS_SIZE;
+  canvas.height = DEFAULT_CANVAS_SIZE;
+
+  const vizSize = document.getElementById('vizSize');
+  if (vizSize) vizSize.value = 'square';
+
+  document.getElementById('canvasWrap').style.cursor = 'default';
+  if (currentParsed) renderVisualizerFrame();
+}
+
+function activateAnalysisMode() {
+  document.getElementById('visualizerControls').style.display = 'none';
+  document.getElementById('zoomControls').style.display = 'flex';
+  const zoomHint = document.getElementById('zoomHint');
+  if (zoomHint) zoomHint.style.display = 'block';
+
+  if (vizState.isPlaying) pauseVisualization();
+
+  const canvas = document.getElementById('canvas');
+  canvas.width = DEFAULT_CANVAS_SIZE;
+  canvas.height = DEFAULT_CANVAS_SIZE;
+
+  document.getElementById('canvasWrap').style.cursor = 'grab';
+  rerender();
 }
 
 function setupViewControls() {
@@ -234,39 +259,10 @@ function setupViewControls() {
       currentView = btn.dataset.view;
       trackEvent('View Mode', { mode: currentView });
 
-      const vizControls = document.getElementById('visualizerControls');
-      const zoomControls = document.getElementById('zoomControls');
-      const zoomHint = document.getElementById('zoomHint');
-
       if (currentView === 'visualize') {
-        vizControls.style.display = 'block';
-        zoomControls.style.display = 'none';
-        if (zoomHint) zoomHint.style.display = 'none';
-
-        const canvas = document.getElementById('canvas');
-        canvas.width = 700;
-        canvas.height = 700;
-
-        const vizSize = document.getElementById('vizSize');
-        if (vizSize) vizSize.value = 'square';
-
-        document.getElementById('canvasWrap').style.cursor = 'default';
-
-        if (currentParsed) renderVisualizerFrame();
+        activateVisualizeMode();
       } else {
-        vizControls.style.display = 'none';
-        zoomControls.style.display = 'flex';
-        if (zoomHint) zoomHint.style.display = 'block';
-
-        if (vizState.isPlaying) pauseVisualization();
-
-        const canvas = document.getElementById('canvas');
-        canvas.width = 700;
-        canvas.height = 700;
-
-        document.getElementById('canvasWrap').style.cursor = 'grab';
-
-        rerender();
+        activateAnalysisMode();
       }
     });
   });
@@ -310,11 +306,11 @@ function setupVisualizerControls() {
     const canvas = document.getElementById('canvas');
     switch (e.target.value) {
       case 'square':
-        canvas.width = 700; canvas.height = 700; break;
+        canvas.width = DEFAULT_CANVAS_SIZE; canvas.height = DEFAULT_CANVAS_SIZE; break;
       case 'vertical':
-        canvas.width = 394; canvas.height = 700; break;
+        canvas.width = 394; canvas.height = DEFAULT_CANVAS_SIZE; break;
       case 'landscape':
-        canvas.width = 700; canvas.height = 394; break;
+        canvas.width = DEFAULT_CANVAS_SIZE; canvas.height = 394; break;
     }
     if (!vizState.isPlaying) renderVisualizerFrame();
   });
