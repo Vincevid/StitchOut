@@ -13,6 +13,12 @@
       <div class="header-left">
         <h1>🧵 EXP Embroidery Analyzer</h1>
       </div>
+      <div class="header-right">
+        <div class="feedback-btn-wrap">
+          <button class="feedback-btn" id="feedbackBtn" disabled>Feedback</button>
+          <span class="feedback-tooltip">Upload a file to send feedback</span>
+        </div>
+      </div>
       <div class="drop-zone compact" id="dropZone" style="display: none;">
         <p>Load another file:</p>
         <label class="btn">
@@ -300,6 +306,34 @@
       <div class="thread-picker-footer">
         <button class="thread-picker-btn thread-picker-btn-cancel" id="threadPickerCancel">Cancel</button>
         <button class="thread-picker-btn thread-picker-btn-apply" id="threadPickerApply">Apply Color</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Feedback Modal -->
+  <div class="feedback-overlay" id="feedbackOverlay">
+    <div class="feedback-modal">
+      <div class="feedback-header">
+        <div class="feedback-title">Send Feedback</div>
+        <button class="feedback-close" id="feedbackClose">&times;</button>
+      </div>
+      <form id="feedbackForm" class="feedback-form">
+        <div class="feedback-body">
+          <label class="feedback-label" for="feedbackMessage">
+            Share your thoughts, report bugs, or suggest features:
+          </label>
+          <textarea id="feedbackMessage" name="message" class="feedback-textarea"
+            placeholder="What's on your mind?" rows="6" required></textarea>
+        </div>
+        <div class="feedback-footer">
+          <button type="button" class="feedback-btn-cancel" id="feedbackCancel">Cancel</button>
+          <button type="submit" class="feedback-btn-submit" id="feedbackSubmit">Send Feedback</button>
+        </div>
+      </form>
+      <div class="feedback-success" id="feedbackSuccess" style="display: none;">
+        <div class="feedback-success-icon">&#10003;</div>
+        <div class="feedback-success-message">Thank you for your feedback!</div>
+        <button class="feedback-btn-done" id="feedbackDone">Done</button>
       </div>
     </div>
   </div>

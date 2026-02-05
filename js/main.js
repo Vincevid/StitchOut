@@ -7,6 +7,7 @@ import { setupExportEvents } from './export.js';
 import { initAnalytics, trackEvent } from './analytics.js';
 
 const DEFAULT_CANVAS_SIZE = 700;
+const FORMSUBMIT_ENDPOINT = 'https://formsubmit.co/ajax/ae569794a868cf383302d385ead519bd';
 
 // ============================================
 // Global App State
@@ -170,6 +171,9 @@ function updateUI(report, parsed) {
 
   // Show results
   document.getElementById('results').classList.add('visible');
+
+  // Enable feedback button after file upload
+  document.getElementById('feedbackBtn').disabled = false;
 
   // Initialize visualizer with parsed data
   initVisualizer(parsed);
@@ -399,9 +403,13 @@ function setupPanDrag() {
 
 function setupKeyboardShortcuts() {
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && viewState.isFullscreen) {
-      toggleFullscreen();
-      rerender();
+    if (e.key === 'Escape') {
+      if (viewState.isFullscreen) {
+        toggleFullscreen();
+        rerender();
+      } else if (document.getElementById('feedbackOverlay').classList.contains('active')) {
+        closeFeedbackModal();
+      }
     } else if (e.key === '+' || e.key === '=') {
       setZoom(viewState.zoom * 1.2);
       rerender();
@@ -425,6 +433,80 @@ function setupKeyboardShortcuts() {
 }
 
 // ============================================
+// Feedback Modal
+// ============================================
+function openFeedbackModal() {
+  const overlay = document.getElementById('feedbackOverlay');
+  const form = document.getElementById('feedbackForm');
+  const success = document.getElementById('feedbackSuccess');
+
+  form.style.display = 'block';
+  success.style.display = 'none';
+  document.getElementById('feedbackMessage').value = '';
+  overlay.classList.add('active');
+  document.getElementById('feedbackMessage').focus();
+  trackEvent('Feedback', { action: 'open' });
+}
+
+function closeFeedbackModal() {
+  document.getElementById('feedbackOverlay').classList.remove('active');
+}
+
+async function submitFeedback(e) {
+  e.preventDefault();
+
+  const submitBtn = document.getElementById('feedbackSubmit');
+  const message = document.getElementById('feedbackMessage').value.trim();
+
+  if (!message) return;
+
+  submitBtn.disabled = true;
+  submitBtn.textContent = 'Sending...';
+
+  try {
+    const response = await fetch(FORMSUBMIT_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json'
+      },
+      body: JSON.stringify({
+        message: message,
+        _subject: 'EXP Analyzer Feedback'
+      })
+    });
+
+    if (response.ok) {
+      document.getElementById('feedbackForm').style.display = 'none';
+      document.getElementById('feedbackSuccess').style.display = 'block';
+      trackEvent('Feedback', { action: 'sent' });
+    } else {
+      throw new Error('Failed to send');
+    }
+  } catch (err) {
+    console.error('Feedback submission error:', err);
+    alert('Failed to send feedback. Please try again.');
+    submitBtn.disabled = false;
+    submitBtn.textContent = 'Send Feedback';
+  }
+}
+
+function setupFeedbackEvents() {
+  document.getElementById('feedbackBtn').addEventListener('click', openFeedbackModal);
+  document.getElementById('feedbackClose').addEventListener('click', closeFeedbackModal);
+  document.getElementById('feedbackCancel').addEventListener('click', closeFeedbackModal);
+  document.getElementById('feedbackDone').addEventListener('click', closeFeedbackModal);
+  document.getElementById('feedbackForm').addEventListener('submit', submitFeedback);
+
+  // Close on overlay click
+  document.getElementById('feedbackOverlay').addEventListener('click', (e) => {
+    if (e.target.id === 'feedbackOverlay') {
+      closeFeedbackModal();
+    }
+  });
+}
+
+// ============================================
 // Initialize App
 // ============================================
 document.addEventListener('DOMContentLoaded', () => {
@@ -436,4 +518,5 @@ document.addEventListener('DOMContentLoaded', () => {
   setupKeyboardShortcuts();
   setupThreadPickerEvents();
   setupExportEvents();
+  setupFeedbackEvents();
 });
