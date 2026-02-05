@@ -175,7 +175,10 @@ function updateThreadPreview() {
 
 function applyThreadSelection() {
   if (threadPickerState.colorIndex !== null && threadPickerState.selectedColor) {
-    trackEvent('Thread Color Applied', { source: threadPickerState.selectedThread ? 'library' : 'custom' });
+    trackEvent('Thread Color Applied', {
+      source: threadPickerState.selectedThread ? 'library' : 'custom',
+      brand: threadPickerState.selectedThread?.brand || 'custom'
+    });
     vizState.colors[threadPickerState.colorIndex] = threadPickerState.selectedColor;
     vizThreadInfo[threadPickerState.colorIndex] = threadPickerState.selectedThread;
 

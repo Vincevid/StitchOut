@@ -23,6 +23,7 @@ let lastMouseY = 0;
 // ============================================
 function handleFile(file) {
   if (!file.name.toLowerCase().endsWith('.exp')) {
+    trackEvent('Invalid File', { filename: file.name });
     alert('Please select an .EXP file');
     return;
   }
@@ -38,6 +39,15 @@ function handleFile(file) {
         colors: report.summary.colors,
         score: report.score
       });
+      if (report.issues.length > 0) {
+        const categories = [...new Set(report.issues.map(i => i.category))];
+        trackEvent('Issues Detected', {
+          count: report.issues.length,
+          categories: categories.join(','),
+          errors: report.issues.filter(i => i.severity === 'error').length,
+          warnings: report.issues.filter(i => i.severity === 'warning').length
+        });
+      }
     } catch (err) {
       console.error('Error processing file:', err);
       alert('Error processing file: ' + err.message);
@@ -291,6 +301,7 @@ function setupVisualizerControls() {
   document.getElementById('vizSpeed').addEventListener('change', (e) => {
     vizState.speed = parseFloat(e.target.value);
     updateVizDisplay();
+    trackEvent('Speed Changed', { speed: e.target.value });
   });
 
   document.getElementById('vizScrubber').addEventListener('input', (e) => {
@@ -317,6 +328,7 @@ function setupVisualizerControls() {
         canvas.width = DEFAULT_CANVAS_SIZE; canvas.height = 394; break;
     }
     if (!vizState.isPlaying) renderVisualizerFrame();
+    trackEvent('Canvas Size', { size: e.target.value });
   });
 }
 
@@ -340,6 +352,7 @@ function setupZoomControls() {
   document.getElementById('fullscreenBtn').addEventListener('click', () => {
     toggleFullscreen();
     rerender();
+    trackEvent('Fullscreen Toggled');
   });
   document.getElementById('closeFullscreen').addEventListener('click', () => {
     toggleFullscreen();

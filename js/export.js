@@ -64,6 +64,7 @@ function cancelExport() {
   if (!exportState.isExporting) return;
 
   exportState.cancelled = true;
+  trackEvent('Export Cancelled', { format: selectedExportFormat });
 
   if (exportState.checkInterval) {
     clearInterval(exportState.checkInterval);

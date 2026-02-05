@@ -1,33 +1,33 @@
 // ============================================
 // Analytics Abstraction Layer
-// Provider: Plausible Analytics
+// Provider: Umami Analytics (Cloud)
 // Swap providers by changing this file + the <script> tag in index.html
 // ============================================
 
-/**
- * Initialize analytics command queue.
- * Call this before any tracking — buffers events until the provider script loads.
- */
 export function initAnalytics() {
-  window.plausible = window.plausible || function () {
-    (window.plausible.q = window.plausible.q || []).push(arguments);
-  };
+  // Umami auto-initializes via its script tag.
+  // Create a queue for events fired before the script loads.
+  if (typeof window.umami === 'undefined') {
+    window._umamiQueue = [];
+    window.umami = { track: (...args) => window._umamiQueue.push(args) };
+    // Flush queue once Umami loads
+    const check = setInterval(() => {
+      if (window.umami && !window._umamiQueue) return clearInterval(check);
+      if (typeof window.umami?.track === 'function' && window._umamiQueue) {
+        const q = window._umamiQueue;
+        window._umamiQueue = null;
+        q.forEach(args => window.umami.track(...args));
+        clearInterval(check);
+      }
+    }, 200);
+  }
 }
 
-/**
- * Track a custom event.
- * @param {string} name  - Event name (e.g. 'File Upload')
- * @param {Object} [props] - Optional key/value properties
- */
 export function trackEvent(name, props) {
-  if (typeof window.plausible !== 'function') return;
-  window.plausible(name, { props });
+  if (typeof window.umami?.track !== 'function') return;
+  window.umami.track(name, props);
 }
 
-/**
- * Track a page view.
- * No-op for Plausible (auto-tracked), exists for provider compatibility.
- */
 export function trackPageView() {
-  // Plausible tracks page views automatically via its script tag.
+  // Umami auto-tracks page views via its script tag.
 }
