@@ -1,5 +1,8 @@
 import { parseEXP } from './expParser.js';
 import { parsePES } from './pesParser.js';
+import { parseDST } from './dstParser.js';
+import { parseJEF } from './jefParser.js';
+import { parseVP3 } from './vp3Parser.js';
 import { analyzeEmbroidery } from './analyzer.js';
 import { render, setZoom, resetView, updateZoomDisplay, toggleFullscreen, viewState } from './renderer.js';
 import { vizState, initVisualizer, updateVizDisplay, playVisualization, pauseVisualization, stopVisualization, renderVisualizerFrame } from './visualizer.js';
@@ -24,16 +27,18 @@ let lastMouseY = 0;
 // ============================================
 function handleFile(file) {
   const ext = file.name.toLowerCase().slice(file.name.lastIndexOf('.'));
-  if (ext !== '.exp' && ext !== '.pes') {
+  const SUPPORTED = new Set(['.exp', '.pes', '.dst', '.jef', '.vp3']);
+  if (!SUPPORTED.has(ext)) {
     trackEvent('Invalid File', { filename: file.name });
-    alert('Please select an .EXP or .PES file');
+    alert('Please select an .EXP, .PES, .DST, .JEF, or .VP3 file');
     return;
   }
 
   const reader = new FileReader();
   reader.onload = (e) => {
     try {
-      const parsed = ext === '.pes' ? parsePES(e.target.result) : parseEXP(e.target.result);
+      const parsers = { '.pes': parsePES, '.dst': parseDST, '.jef': parseJEF, '.vp3': parseVP3 };
+      const parsed = (parsers[ext] || parseEXP)(e.target.result);
       const report = analyzeEmbroidery(parsed);
       updateUI(report, parsed);
       trackEvent('File Upload', {
