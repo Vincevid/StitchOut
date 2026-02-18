@@ -20,8 +20,8 @@
   --gradient-export: linear-gradient(135deg, var(--color-export), var(--color-export-dark));
 
   /* Surfaces */
-  --bg-elevated: rgba(0,0,0,0.2);
-  --bg-recessed: rgba(0,0,0,0.3);
+  --bg-elevated: rgba(255,255,255,0.05);
+  --bg-recessed: rgba(0,0,0,0.18);
 
   /* Borders */
   --border-subtle: rgba(255,255,255,0.05);
@@ -31,17 +31,17 @@
 
   /* Text */
   --text-primary: #fff;
-  --text-secondary: #aaa;
-  --text-tertiary: #888;
-  --text-muted: #666;
-  --text-faint: #555;
+  --text-secondary: #c4c3cc;
+  --text-tertiary: #9998a8;
+  --text-muted: #7a7a8c;
+  --text-faint: #6f6f82;
 }
 
 body {
   font-family: 'Segoe UI', system-ui, sans-serif;
-  background: #0f0f1a;
+  background: #28282f;
   min-height: 100vh;
-  color: #e4e4e4;
+  color: #eaeaf0;
   line-height: 1.6;
 }
 
@@ -66,7 +66,7 @@ header {
 }
 
 h1 {
-  font-size: 1.3rem;
+  font-size: 1.5rem;
   background: linear-gradient(90deg, var(--color-primary), var(--color-primary-dark));
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -75,7 +75,7 @@ h1 {
 }
 
 .drop-zone {
-  border: 2px dashed #333;
+  border: 2px dashed rgba(255,255,255,0.15);
   border-radius: 12px;
   padding: 40px 32px;
   text-align: center;
@@ -96,8 +96,8 @@ h1 {
 
 .drop-zone.compact p {
   margin: 0;
-  font-size: 12px;
-  color: var(--text-faint);
+  font-size: 13px;
+  color: var(--text-tertiary);
 }
 
 .drop-zone.compact .btn {
@@ -110,7 +110,7 @@ h1 {
   background: rgba(102, 126, 234, 0.08);
 }
 
-.drop-zone p { color: var(--text-faint); margin-bottom: 16px; font-size: 14px; }
+.drop-zone p { color: var(--text-secondary); margin-bottom: 16px; font-size: 14px; }
 
 .btn {
   background: var(--gradient-primary);
@@ -118,8 +118,8 @@ h1 {
   border: none;
   padding: 10px 24px;
   border-radius: 6px;
-  font-size: 13px;
-  font-weight: 500;
+  font-size: 14px;
+  font-weight: 600;
   cursor: pointer;
   transition: transform 0.2s, box-shadow 0.2s;
 }
@@ -150,18 +150,18 @@ input[type="file"] { display: none; }
 }
 
 .panel {
-  background: rgba(255,255,255,0.03);
-  border: 1px solid rgba(255,255,255,0.06);
+  background: rgba(255,255,255,0.06);
+  border: 1px solid rgba(255,255,255,0.1);
   border-radius: 10px;
   padding: 16px;
 }
 
 .panel-header {
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   font-weight: 600;
-  color: var(--text-faint);
+  color: var(--text-secondary);
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.4px;
   margin-bottom: 12px;
   display: flex;
   align-items: center;
@@ -180,6 +180,16 @@ input[type="file"] { display: none; }
 /* Issues Panel - Full width below */
 .issues-solutions-panel {
   grid-column: 1 / -1;
+}
+
+.analysis-filename {
+  font-size: 13px;
+  color: var(--text-tertiary);
+  text-align: center;
+  padding: 6px 8px 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .score-display {
@@ -221,22 +231,22 @@ input[type="file"] { display: none; }
 .score-circle.poor { --score-color: var(--color-error-light); --score-color-dark: var(--color-error); }
 
 .score-label {
-  font-size: 0.75rem;
-  color: var(--text-faint);
+  font-size: 0.85rem;
+  color: var(--text-secondary);
   margin-top: 2px;
   font-weight: 400;
 }
 
 .score-info h3 {
-  font-size: 0.95rem;
+  font-size: 1.05rem;
   margin-bottom: 2px;
   color: var(--text-primary);
   font-weight: 600;
 }
 
 .score-subtext {
-  font-size: 0.75rem;
-  color: var(--text-faint);
+  font-size: 0.85rem;
+  color: var(--text-secondary);
   margin: 0;
 }
 
@@ -244,26 +254,27 @@ input[type="file"] { display: none; }
 .metrics-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  gap: 10px;
 }
 
 .metric-card {
   background: var(--bg-elevated);
   border-radius: 6px;
-  padding: 10px 8px;
+  padding: 13px 10px;
   text-align: center;
 }
 
 .metric-label {
-  font-size: 0.55rem;
-  color: var(--text-faint);
+  font-size: 0.75rem;
+  color: var(--text-secondary);
   text-transform: uppercase;
   letter-spacing: 0.3px;
   margin-bottom: 3px;
+  font-weight: 500;
 }
 
 .metric-value {
-  font-size: 1rem;
+  font-size: 1.1rem;
   font-weight: 600;
   color: var(--text-primary);
 }
@@ -273,9 +284,9 @@ input[type="file"] { display: none; }
 .metric-value.danger { color: var(--color-error-light); }
 
 .metric-sub {
-  font-size: 0.75rem;
-  color: #444;
-  margin-top: 2px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  margin-top: 4px;
 }
 
 /* Preview Panel */
@@ -1365,7 +1376,7 @@ canvas { display: block; }
 .issues-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 14px;
 }
 
 .issue-solution-card {
@@ -1393,7 +1404,7 @@ canvas { display: block; }
 .issue-solution-card.info { border-color: var(--color-info); }
 
 .issue-section {
-  padding: 12px 14px;
+  padding: 16px 18px;
   flex: 1;
   min-width: 0;
 }
@@ -1423,24 +1434,24 @@ canvas { display: block; }
 
 .issue-section-title {
   font-weight: 600;
-  font-size: 0.8rem;
+  font-size: 0.95rem;
 }
 
 .issue-section-desc {
-  color: var(--text-tertiary);
-  font-size: 0.75rem;
-  margin-bottom: 2px;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  margin-bottom: 6px;
 }
 
 .issue-section-impact {
-  color: var(--text-faint);
-  font-size: 0.8rem;
+  color: var(--text-muted);
+  font-size: 0.85rem;
   font-style: italic;
 }
 
 .issue-stitch-indices {
-  color: var(--text-muted);
-  font-size: 0.75rem;
+  color: var(--text-tertiary);
+  font-size: 0.8rem;
   font-family: monospace;
   margin-top: 6px;
   padding: 4px 8px;
@@ -1450,7 +1461,7 @@ canvas { display: block; }
 }
 
 .solution-section {
-  padding: 12px 14px;
+  padding: 16px 18px;
   background: rgba(34, 197, 94, 0.05);
   border-left: 1px solid rgba(255,255,255,0.05);
   width: 280px;
@@ -1477,15 +1488,15 @@ canvas { display: block; }
 }
 
 .solution-action {
-  color: var(--text-secondary);
-  font-size: 0.75rem;
-  line-height: 1.4;
+  color: var(--text-primary);
+  font-size: 0.9rem;
+  line-height: 1.5;
 }
 
 .solution-benefit {
-  margin-top: 6px;
+  margin-top: 8px;
   color: var(--color-success-light);
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   display: flex;
   align-items: center;
   gap: 4px;

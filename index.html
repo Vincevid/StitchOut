@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>EXP Embroidery Analyzer</title>
+  <title>Stitch Out</title>
   <link rel="stylesheet" href="css/styles.css">
   <script defer data-website-id="YOUR-WEBSITE-ID" src="https://cloud.umami.is/script.js"></script>
 </head>
@@ -11,13 +11,7 @@
   <div class="container">
     <header>
       <div class="header-left">
-        <h1>🧵 EXP Embroidery Analyzer</h1>
-      </div>
-      <div class="header-right">
-        <div class="feedback-btn-wrap">
-          <button class="feedback-btn" id="feedbackBtn" disabled>Feedback</button>
-          <span class="feedback-tooltip">Upload a file to send feedback</span>
-        </div>
+        <h1>🧵 Stitch Out</h1>
       </div>
       <div class="drop-zone compact" id="dropZone" style="display: none;">
         <p>Load another file:</p>
@@ -25,6 +19,12 @@
           Choose File
           <input type="file" id="fileInput2" accept=".exp,.EXP,.pes,.PES,.dst,.DST,.jef,.JEF,.vp3,.VP3">
         </label>
+      </div>
+      <div class="header-right">
+        <div class="feedback-btn-wrap">
+          <button class="feedback-btn" id="feedbackBtn" disabled>Feedback</button>
+          <span class="feedback-tooltip">Upload a file to send feedback</span>
+        </div>
       </div>
     </header>
     
@@ -40,6 +40,7 @@
       <!-- Score & Metrics Panel - Left Sidebar -->
       <div class="panel score-panel" id="scorePanel">
         <div class="panel-header"><span class="icon">📊</span> Analysis</div>
+        <div class="analysis-filename" id="analysisFileName"></div>
         <div class="score-display">
           <div class="score-circle" id="scoreCircle">
             <span id="scoreValue">--</span>

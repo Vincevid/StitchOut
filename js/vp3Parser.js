@@ -149,6 +149,15 @@ export function parseVP3(buffer) {
             }
         }
 
+        // VP3 stores Y-inverted coordinates. Absolute positions (design center,
+        // start positions) are negated when read, but stitch deltas accumulate
+        // in the file's native coordinate system. Flip the entire design by
+        // negating all Y values uniformly so colors stay aligned.
+        for (const stitch of stitches) {
+            stitch.y = -stitch.y;
+            stitch.dy = -stitch.dy;
+        }
+
         // Calculate bounds from stitches
         const bounds = calculateBoundsFromStitches(stitches);
 

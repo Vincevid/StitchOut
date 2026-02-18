@@ -40,7 +40,7 @@ function handleFile(file) {
       const parsers = { '.pes': parsePES, '.dst': parseDST, '.jef': parseJEF, '.vp3': parseVP3 };
       const parsed = (parsers[ext] || parseEXP)(e.target.result);
       const report = analyzeEmbroidery(parsed);
-      updateUI(report, parsed);
+      updateUI(report, parsed, file.name);
       trackEvent('File Upload', {
         stitches: report.summary.totalStitches,
         colors: report.summary.colors,
@@ -122,7 +122,7 @@ function renderIssueCard({ issue, recommendation }) {
 // ============================================
 // UI Update
 // ============================================
-function updateUI(report, parsed) {
+function updateUI(report, parsed, fileName) {
   currentParsed = parsed;
   currentReport = report;
 
@@ -134,6 +134,8 @@ function updateUI(report, parsed) {
   scoreValue.textContent = report.score;
   scoreCircle.className = 'score-circle ' + getScoreClass(report.score);
   scoreSummary.textContent = getScoreLabel(report.score);
+
+  if (fileName) document.getElementById('analysisFileName').textContent = fileName;
 
   // Score subtext with issue count
   const issueCount = report.issues.length;
