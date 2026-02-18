@@ -1,4 +1,5 @@
 import { parseEXP } from './expParser.js';
+import { parsePES } from './pesParser.js';
 import { analyzeEmbroidery } from './analyzer.js';
 import { render, setZoom, resetView, updateZoomDisplay, toggleFullscreen, viewState } from './renderer.js';
 import { vizState, initVisualizer, updateVizDisplay, playVisualization, pauseVisualization, stopVisualization, renderVisualizerFrame } from './visualizer.js';
@@ -22,16 +23,17 @@ let lastMouseY = 0;
 // File Handling
 // ============================================
 function handleFile(file) {
-  if (!file.name.toLowerCase().endsWith('.exp')) {
+  const ext = file.name.toLowerCase().slice(file.name.lastIndexOf('.'));
+  if (ext !== '.exp' && ext !== '.pes') {
     trackEvent('Invalid File', { filename: file.name });
-    alert('Please select an .EXP file');
+    alert('Please select an .EXP or .PES file');
     return;
   }
 
   const reader = new FileReader();
   reader.onload = (e) => {
     try {
-      const parsed = parseEXP(e.target.result);
+      const parsed = ext === '.pes' ? parsePES(e.target.result) : parseEXP(e.target.result);
       const report = analyzeEmbroidery(parsed);
       updateUI(report, parsed);
       trackEvent('File Upload', {

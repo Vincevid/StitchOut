@@ -1,4 +1,4 @@
-import { getColorGroups } from './expParser.js';
+import { getColorGroups } from './stitchUtils.js';
 
 // Analyzer
 // ============================================
@@ -496,6 +496,11 @@ function analyzeStacking(parsed) {
   const recommendations = [];
   const { bounds } = parsed;
 
+  // Skip analysis if bounds are degenerate (width or height is 0 or too small)
+  if (bounds.width < 1 || bounds.height < 1) {
+    return { issues, recommendations, metrics: { stacking: { stackedRegions: 0, totalStackedStitches: 0, stackedCells: [], maxColorsStacked: 0 } } };
+  }
+
   const overlapGridSize = 20;
   const overlapCellW = bounds.width / overlapGridSize;
   const overlapCellH = bounds.height / overlapGridSize;
@@ -509,8 +514,12 @@ function analyzeStacking(parsed) {
       if (s.type === 'stitch') {
         const gx = Math.min(overlapGridSize - 1, Math.max(0, Math.floor((s.x - bounds.minX) / overlapCellW)));
         const gy = Math.min(overlapGridSize - 1, Math.max(0, Math.floor((s.y - bounds.minY) / overlapCellH)));
-        colorBlockGrid[gy][gx].add(colorIndex);
-        colorBlockCounts[gy][gx][colorIndex] = (colorBlockCounts[gy][gx][colorIndex] || 0) + 1;
+
+        // Defensive check: ensure grid cell exists
+        if (colorBlockGrid[gy] && colorBlockGrid[gy][gx]) {
+          colorBlockGrid[gy][gx].add(colorIndex);
+          colorBlockCounts[gy][gx][colorIndex] = (colorBlockCounts[gy][gx][colorIndex] || 0) + 1;
+        }
       }
     }
   });
@@ -605,10 +614,11 @@ function analyzeJumpsAndTrims(parsed) {
     }
   }
 
-  const trimRatio = (stats.trimCount + stats.jumpCount) / stats.stitchCount;
+  const trimCount = stats.trimCount ?? 0;
+  const trimRatio = (trimCount + stats.jumpCount) / stats.stitchCount;
 
   const metrics = {
-    trims: stats.trimCount,
+    trims: trimCount,
     jumps: stats.jumpCount,
     trimRatio,
     consecutiveJumps: maxConsecutive,

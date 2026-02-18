@@ -1,4 +1,4 @@
-import { getColorGroups } from './expParser.js';
+import { getColorGroups } from './stitchUtils.js';
 import { DEFAULT_COLOR_SEQUENCE } from './visualizer.js';
 
 // Named constants
