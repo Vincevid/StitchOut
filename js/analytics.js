@@ -9,11 +9,11 @@ export function initAnalytics() {
   // Create a queue for events fired before the script loads.
   if (typeof window.umami === 'undefined') {
     window._umamiQueue = [];
-    window.umami = { track: (...args) => window._umamiQueue.push(args) };
-    // Flush queue once Umami loads
+    const fakeUmami = { track: (...args) => window._umamiQueue.push(args) };
+    window.umami = fakeUmami;
+    // Flush queue once the real Umami loads and replaces the fake object
     const check = setInterval(() => {
-      if (window.umami && !window._umamiQueue) return clearInterval(check);
-      if (typeof window.umami?.track === 'function' && window._umamiQueue) {
+      if (window.umami !== fakeUmami && typeof window.umami?.track === 'function' && window._umamiQueue) {
         const q = window._umamiQueue;
         window._umamiQueue = null;
         q.forEach(args => window.umami.track(...args));
