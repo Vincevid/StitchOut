@@ -60,13 +60,34 @@
         <div class="preview-container">
           <div class="view-controls">
             <button class="view-btn active" data-view="normal">Normal</button>
-            <button class="view-btn" data-view="density">Density</button>
             <button class="view-btn" data-view="sequence">Sequence</button>
-            <button class="view-btn" data-view="issues">Issues</button>
-            <button class="view-btn" data-view="stacking">Stacking</button>
+            <button class="view-btn" data-view="problems">Problems</button>
             <button class="view-btn" data-view="visualize">▶ Visualize</button>
           </div>
+
+          <!-- View info bar (always visible — description or problem toggles) -->
+          <div class="view-info-bar" id="viewInfoBar">
+            <span class="view-description" id="viewDescription">Faithful rendering using the design's original thread colors.</span>
+            <div class="problems-toggles" id="problemsToggles" style="display: none;">
+              <label class="problems-toggle">
+                <input type="checkbox" id="toggleDensity" checked>
+                <span>Density</span>
+              </label>
+              <label class="problems-toggle">
+                <input type="checkbox" id="toggleIssues" checked>
+                <span>Issues</span>
+              </label>
+              <label class="problems-toggle">
+                <input type="checkbox" id="toggleStacking" checked>
+                <span>Stacking</span>
+              </label>
+            </div>
+          </div>
+
           <div class="canvas-wrap" id="canvasWrap">
+            <!-- Problems legend (vertical panel, left of canvas) -->
+            <div class="problems-legend" id="problemsLegend" style="display: none;"></div>
+
             <canvas id="canvas" width="700" height="700"></canvas>
             
             <!-- Export Recording Overlay -->
@@ -91,7 +112,7 @@
             <button class="fullscreen-btn" id="fullscreenBtn">⛶ Fullscreen</button>
           </div>
           <div class="zoom-hint" id="zoomHint">Scroll to zoom • Drag to pan • Double-click to reset</div>
-          
+
           <!-- Visualizer controls (shown only in visualize mode) -->
           <div class="visualizer-controls" id="visualizerControls" style="display: none;">
             <div class="viz-playback">

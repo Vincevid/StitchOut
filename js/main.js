@@ -21,6 +21,7 @@ let currentReport = null;
 let currentView = 'normal';
 let lastMouseX = 0;
 let lastMouseY = 0;
+let problemsFlags = { density: true, issues: true, stacking: true };
 
 // ============================================
 // File Handling
@@ -204,7 +205,7 @@ function updateUI(report, parsed, fileName) {
 function rerender() {
   if (!currentParsed) return;
   const canvas = document.getElementById('canvas');
-  render(currentParsed, canvas, currentView, currentReport);
+  render(currentParsed, canvas, currentView, currentReport, problemsFlags);
 }
 
 // ============================================
@@ -241,11 +242,35 @@ function setupFileUpload() {
   }
 }
 
+const VIEW_DESCRIPTIONS = {
+  normal:   "Faithful rendering using the design's original thread colors.",
+  sequence: "Stitches colored by sew order — red → magenta traces the embroidery path from start to finish.",
+  problems: null, // replaced by toggle checkboxes
+  visualize: "Animates the design being sewn stitch by stitch. Use the controls below to play, pause, or export.",
+};
+
+function updateViewInfoBar(view) {
+  const description = document.getElementById('viewDescription');
+  const toggles = document.getElementById('problemsToggles');
+  if (!description || !toggles) return;
+
+  if (view === 'problems') {
+    description.style.display = 'none';
+    toggles.style.display = 'flex';
+  } else {
+    description.textContent = VIEW_DESCRIPTIONS[view] || '';
+    description.style.display = 'block';
+    toggles.style.display = 'none';
+  }
+}
+
 function activateVisualizeMode() {
   document.getElementById('visualizerControls').style.display = 'block';
   document.getElementById('zoomControls').style.display = 'none';
   const zoomHint = document.getElementById('zoomHint');
   if (zoomHint) zoomHint.style.display = 'none';
+  const problemsLegend = document.getElementById('problemsLegend');
+  if (problemsLegend) problemsLegend.style.display = 'none';
 
   const canvas = document.getElementById('canvas');
   canvas.width = DEFAULT_CANVAS_SIZE;
@@ -281,6 +306,7 @@ function setupViewControls() {
       btn.classList.add('active');
       currentView = btn.dataset.view;
       trackEvent('View Mode', { mode: currentView });
+      updateViewInfoBar(currentView);
 
       if (currentView === 'visualize') {
         activateVisualizeMode();
@@ -455,6 +481,19 @@ function setupKeyboardShortcuts() {
 }
 
 // ============================================
+// Problems View Controls
+// ============================================
+function setupProblemsControls() {
+  const toggleMap = { toggleDensity: 'density', toggleIssues: 'issues', toggleStacking: 'stacking' };
+  for (const [id, key] of Object.entries(toggleMap)) {
+    document.getElementById(id)?.addEventListener('change', (e) => {
+      problemsFlags[key] = e.target.checked;
+      if (currentView === 'problems') rerender();
+    });
+  }
+}
+
+// ============================================
 // Feedback Modal
 // ============================================
 function openFeedbackModal() {
@@ -535,6 +574,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initAnalytics();
   setupFileUpload();
   setupViewControls();
+  setupProblemsControls();
   setupVisualizerControls();
   setupZoomControls();
   setupKeyboardShortcuts();

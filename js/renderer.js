@@ -19,7 +19,7 @@ function calcStitchLineWidth() {
   return Math.max(0.5, Math.min(2, viewState.zoom * 0.8));
 }
 
-function render(parsed, canvas, view = 'normal', report = null) {
+function render(parsed, canvas, view = 'normal', report = null, flags = null) {
   const ctx = canvas.getContext('2d');
   const { bounds } = parsed;
   const padding = CANVAS_PADDING;
@@ -45,16 +45,18 @@ function render(parsed, canvas, view = 'normal', report = null) {
     drawGrid(ctx, canvas, scale, offsetX, offsetY, bounds);
   }
 
-  if (view === 'density' && report) {
-    renderDensityView(ctx, parsed, report, scale, offsetX, offsetY, canvas);
-  } else if (view === 'sequence') {
+  if (view === 'sequence') {
     renderSequenceView(ctx, parsed, scale, offsetX, offsetY);
-  } else if (view === 'issues' && report) {
-    renderIssuesView(ctx, parsed, report, scale, offsetX, offsetY);
-  } else if (view === 'stacking' && report) {
-    renderStackingView(ctx, parsed, report, scale, offsetX, offsetY, bounds);
+  } else if (view === 'problems' && report) {
+    renderProblemsView(ctx, parsed, report, scale, offsetX, offsetY, bounds, flags);
   } else {
     renderNormalView(ctx, parsed, scale, offsetX, offsetY);
+  }
+
+  // Hide DOM legend when not in problems view
+  if (view !== 'problems') {
+    const legendEl = document.getElementById('problemsLegend');
+    if (legendEl) legendEl.style.display = 'none';
   }
 
   // Draw zoom indicator
@@ -442,6 +444,286 @@ function renderStackingView(ctx, parsed, report, scale, offsetX, offsetY, bounds
     { type: 'text-only', textColor: '#666', font: '9px sans-serif', label: 'Purple = multiple colors overlap' },
     { type: 'text-only', textColor: '#666', font: '9px sans-serif', label: '"Nc" = N colors stacking' },
   ]);
+}
+
+// ============================================
+// Overlay-Only Helpers (no base draw, no legend)
+// ============================================
+
+function drawDensityOverlay(ctx, parsed, report, scale, offsetX, offsetY) {
+  const grid = report.metrics.densityGrid;
+  const gridSize = report.metrics.densityGridSize || 25;
+  const { bounds } = parsed;
+  const cellWidth = bounds.width / gridSize;
+  const cellHeight = bounds.height / gridSize;
+
+  const warnThreshold = report.metrics.hotspots?.warningThreshold || 4.0;
+  const dangerThreshold = report.metrics.hotspots?.dangerThreshold || 5.0;
+  const cellAreaMM2 = (cellWidth * 0.1) * (cellHeight * 0.1);
+
+  for (let y = 0; y < gridSize; y++) {
+    for (let x = 0; x < gridSize; x++) {
+      if (grid[y][x] > 0) {
+        const density = grid[y][x] / cellAreaMM2;
+
+        let r, g, b, alpha;
+        if (density >= dangerThreshold) {
+          r = 220; g = 38; b = 38; alpha = 0.6;
+        } else if (density >= warnThreshold) {
+          const t = (density - warnThreshold) / (dangerThreshold - warnThreshold);
+          r = 251; g = Math.floor(146 - t * 80); b = 60;
+          alpha = 0.4 + t * 0.2;
+        } else if (density >= 2.5) {
+          const t = (density - 2.5) / (warnThreshold - 2.5);
+          r = Math.floor(100 + t * 151); g = Math.floor(180 - t * 34); b = 60;
+          alpha = 0.15 + t * 0.25;
+        } else {
+          r = 34; g = 197; b = 94; alpha = 0.1;
+        }
+
+        ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha})`;
+        const rx = (bounds.minX + x * cellWidth) * scale + offsetX;
+        const ry = transformY(bounds.minY + (y + 1) * cellHeight, scale, offsetY);
+        ctx.fillRect(rx, ry, cellWidth * scale, cellHeight * scale);
+      }
+    }
+  }
+
+  const hotspots = report.metrics.hotspots?.locations || [];
+  const dangerSpots = hotspots.filter(h => h.severity === 'danger');
+  if (dangerSpots.length > 0) {
+    drawHotspotMarkers(ctx, dangerSpots, scale, offsetX, offsetY);
+  }
+}
+
+function drawStackingOverlay(ctx, parsed, report, scale, offsetX, offsetY, bounds) {
+  const stackedCells = report.metrics.stacking?.stackedCells || [];
+  if (stackedCells.length === 0) return;
+
+  const overlapGridSize = 20;
+  const cellWidth = bounds.width / overlapGridSize;
+  const cellHeight = bounds.height / overlapGridSize;
+  const maxDensity = Math.max(...stackedCells.map(c => c.density));
+
+  for (const cell of stackedCells) {
+    const intensity = Math.min(1, cell.density / maxDensity);
+    ctx.fillStyle = `rgba(168, 85, 247, ${0.3 + intensity * 0.5})`;
+
+    const rx = (bounds.minX + cell.x * cellWidth) * scale + offsetX;
+    const ry = transformY(bounds.minY + (cell.y + 1) * cellHeight, scale, offsetY);
+    ctx.fillRect(rx, ry, cellWidth * scale, cellHeight * scale);
+
+    if (cell.colors >= 3) {
+      ctx.strokeStyle = 'rgba(255, 0, 0, 0.7)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(rx + 2, ry + 2, cellWidth * scale - 4, cellHeight * scale - 4);
+    }
+
+    if (viewState.zoom >= ZOOM_THRESHOLD_DETAIL) {
+      ctx.fillStyle = '#fff';
+      ctx.font = `${Math.max(8, viewState.zoom * 3)}px sans-serif`;
+      ctx.fillText(`${cell.colors}c`, rx + 3, ry + cellHeight * scale - 3);
+    }
+  }
+}
+
+function drawIssuesOverlay(ctx, parsed, report, scale, offsetX, offsetY) {
+  const showActualStitches = viewState.zoom > ZOOM_THRESHOLD_DETAIL;
+
+  if (showActualStitches) {
+    const stitches = parsed.stitches;
+
+    drawIssueStitches(ctx, report.issueLocations.short, stitches, scale, offsetX, offsetY, {
+      strokeColor: 'rgba(59, 130, 246, 0.9)',
+      dotColor: 'rgba(59, 130, 246, 1)',
+      drawBothDots: false,
+      labelOptions: {
+        color: '#1d4ed8',
+        bgColor: 'rgba(255, 255, 255, 0.85)',
+        labelFn: (loc, st, sc, ox, oy) => {
+          const curr = st[loc.index];
+          return { x: curr.x * sc + ox + 4, y: transformY(curr.y, sc, oy) };
+        },
+        formatLabel: (loc) => `#${loc.index} (${(loc.length * 0.1).toFixed(2)}mm)`,
+      },
+    });
+
+    drawIssueStitches(ctx, report.issueLocations.long, stitches, scale, offsetX, offsetY, {
+      strokeColor: 'rgba(239, 68, 68, 0.9)',
+      dotColor: 'rgba(239, 68, 68, 1)',
+      drawBothDots: true,
+      labelOptions: {
+        color: '#b91c1c',
+        bgColor: 'rgba(255, 255, 255, 0.85)',
+        labelFn: (loc, st, sc, ox, oy) => {
+          const prev = st[loc.index - 1];
+          const curr = st[loc.index];
+          return { x: ((prev.x + curr.x) / 2) * sc + ox + 3, y: transformY((prev.y + curr.y) / 2, sc, oy) };
+        },
+        formatLabel: (loc) => `#${loc.index} (${(loc.length * 0.1).toFixed(1)}mm)`,
+      },
+    });
+
+    const hotspots = report.issueLocations.hotspots || [];
+    if (hotspots.length > 0) drawIssueHotspots(ctx, hotspots, scale, offsetX, offsetY);
+  } else {
+    // Low zoom: dots only (no base redraw — base already drawn by caller)
+    const shortSize = Math.max(3, 3 * viewState.zoom);
+    const longSize = Math.max(5, 5 * viewState.zoom);
+    const hotspotSize = Math.max(6, 6 * viewState.zoom);
+
+    if (report.issueLocations.short) {
+      ctx.fillStyle = 'rgba(59, 130, 246, 0.8)';
+      for (const loc of report.issueLocations.short) {
+        ctx.beginPath();
+        ctx.arc(loc.x * scale + offsetX, transformY(loc.y, scale, offsetY), shortSize, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    if (report.issueLocations.long) {
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.8)';
+      for (const loc of report.issueLocations.long) {
+        ctx.beginPath();
+        ctx.arc(loc.x * scale + offsetX, transformY(loc.y, scale, offsetY), longSize, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    const hotspots = report.issueLocations.hotspots || [];
+    for (const hotspot of hotspots) {
+      const sx = hotspot.x * scale + offsetX;
+      const sy = transformY(hotspot.y, scale, offsetY);
+      const isDanger = hotspot.severity === 'danger';
+      const size = isDanger ? hotspotSize * 1.2 : hotspotSize;
+      const color = isDanger ? '220, 38, 38' : '251, 146, 60';
+
+      ctx.strokeStyle = `rgba(${color}, 0.9)`;
+      ctx.lineWidth = isDanger ? 3 : 2;
+      ctx.beginPath();
+      ctx.arc(sx, sy, size, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = `rgba(${color}, 0.3)`;
+      ctx.fill();
+    }
+  }
+}
+
+function buildProblemsLegend(report, flags) {
+  const items = [];
+
+  if (flags.stacking) {
+    const stackedCells = report.metrics.stacking?.stackedCells || [];
+    items.push({ type: 'header', label: 'Stacking' });
+    items.push({ type: 'fill-rect', color: 'rgba(168, 85, 247, 0.6)', label: `Stacked regions (${stackedCells.length})` });
+    items.push({ type: 'stroke-rect', color: 'rgba(255, 0, 0, 0.7)', label: '3+ color layers' });
+  }
+
+  if (flags.density) {
+    const hotspots = report.metrics.hotspots?.locations || [];
+    const warnCount = hotspots.filter(h => h.severity === 'warning').length;
+    const dangerCount = hotspots.filter(h => h.severity === 'danger').length;
+    items.push({ type: 'header', label: 'Density (stitches/mm\u00b2)' });
+    items.push({ type: 'rect', color: 'rgba(34, 197, 94, 0.4)', label: '< 2.5 OK' });
+    items.push({ type: 'rect', color: 'rgba(180, 180, 60, 0.5)', label: '2.5-4.0 Moderate' });
+    items.push({ type: 'rect', color: 'rgba(251, 146, 60, 0.6)', label: `4.0-5.0 Warning (${warnCount})` });
+    items.push({ type: 'rect', color: 'rgba(220, 38, 38, 0.7)', xMark: true, xColor: 'rgba(220, 38, 38, 1)', label: `> 5.0 DANGER (${dangerCount})` });
+  }
+
+  if (flags.issues) {
+    const hotspots = report.issueLocations.hotspots || [];
+    const warningCount = hotspots.filter(h => h.severity === 'warning').length;
+    const dangerCount = hotspots.filter(h => h.severity === 'danger').length;
+    const showActualStitches = viewState.zoom > ZOOM_THRESHOLD_DETAIL;
+    items.push({ type: 'header', label: 'Issues' });
+    items.push({ type: 'circle', color: 'rgba(59, 130, 246, 0.9)', label: `Short < 0.5mm (${report.issueLocations.short?.length || 0})` });
+    items.push({ type: 'circle', color: 'rgba(239, 68, 68, 0.9)', label: `Long > 7mm (${report.issueLocations.long?.length || 0})` });
+    if (warningCount > 0) {
+      items.push({ type: 'stroke-circle', color: 'rgba(251, 146, 60, 0.9)', fillColor: 'rgba(251, 146, 60, 0.3)', label: `Density 4-5 (${warningCount})` });
+    }
+    if (dangerCount > 0) {
+      items.push({ type: 'stroke-circle-x', color: 'rgba(220, 38, 38, 0.9)', fillColor: 'rgba(220, 38, 38, 0.3)', xColor: 'rgba(220, 38, 38, 1)', label: `DANGER > 5 (${dangerCount})` });
+    }
+    items.push({ type: 'text-only', textColor: '#666', font: '9px sans-serif', label: showActualStitches ? '(showing stitches)' : '(zoom >200% for detail)' });
+  }
+
+  if (items.length === 0) {
+    items.push({ type: 'text-only', textColor: '#888', font: '11px sans-serif', label: 'No overlays active' });
+  }
+
+  return items;
+}
+
+function legendItemToHTML(item) {
+  switch (item.type) {
+    case 'rect':
+    case 'fill-rect':
+      return `<div class="pl-item"><span class="pl-swatch pl-rect" style="background:${item.color}"></span><span class="pl-label">${item.label}</span></div>`;
+    case 'stroke-rect':
+      return `<div class="pl-item"><span class="pl-swatch pl-rect" style="border:2px solid ${item.color};background:transparent"></span><span class="pl-label">${item.label}</span></div>`;
+    case 'circle':
+      return `<div class="pl-item"><span class="pl-swatch pl-circle" style="background:${item.color}"></span><span class="pl-label">${item.label}</span></div>`;
+    case 'stroke-circle':
+    case 'stroke-circle-x':
+      return `<div class="pl-item"><span class="pl-swatch pl-circle" style="border:2px solid ${item.color};background:${item.fillColor || 'transparent'}"></span><span class="pl-label">${item.label}</span></div>`;
+    case 'text-only':
+      return `<div class="pl-text">${item.label}</div>`;
+    default:
+      return '';
+  }
+}
+
+function updateProblemsLegendDOM(items) {
+  const el = document.getElementById('problemsLegend');
+  if (!el) return;
+
+  // Group flat item list into sections split by 'header' entries
+  const sections = [];
+  let current = null;
+  for (const item of items) {
+    if (item.type === 'header') {
+      current = { title: item.label, items: [] };
+      sections.push(current);
+    } else if (current) {
+      current.items.push(item);
+    } else {
+      current = { title: null, items: [item] };
+      sections.push(current);
+    }
+  }
+
+  el.style.display = 'flex';
+  el.innerHTML = sections.map(sec => {
+    const header = sec.title ? `<div class="pl-section-header">${sec.title}</div>` : '';
+    return `<div class="pl-section">${header}${sec.items.map(legendItemToHTML).join('')}</div>`;
+  }).join('');
+}
+
+function renderProblemsView(ctx, parsed, report, scale, offsetX, offsetY, bounds, flags) {
+  const effectiveFlags = flags || { density: true, issues: true, stacking: true };
+
+  // 1. Base design at 30% opacity
+  ctx.globalAlpha = 0.3;
+  renderNormalView(ctx, parsed, scale, offsetX, offsetY);
+  ctx.globalAlpha = 1;
+
+  // 2. Stacking overlay (broadest areas, drawn first)
+  if (effectiveFlags.stacking) {
+    drawStackingOverlay(ctx, parsed, report, scale, offsetX, offsetY, bounds);
+  }
+
+  // 3. Density heatmap overlay
+  if (effectiveFlags.density) {
+    drawDensityOverlay(ctx, parsed, report, scale, offsetX, offsetY);
+  }
+
+  // 4. Issues overlay (most specific, topmost)
+  if (effectiveFlags.issues) {
+    drawIssuesOverlay(ctx, parsed, report, scale, offsetX, offsetY);
+  }
+
+  // 5. Legend rendered in DOM (not on canvas)
+  updateProblemsLegendDOM(buildProblemsLegend(report, effectiveFlags));
 }
 
 function drawIssueStitches(ctx, locations, stitches, scale, offsetX, offsetY, style) {
