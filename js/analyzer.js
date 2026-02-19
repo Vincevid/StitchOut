@@ -15,6 +15,7 @@ const THRESHOLDS = {
   SHORT_BLOCK_STITCHES: 50,
   PING_PONG_DISTANCE_MM: 20,
   MIN_STITCH_COUNT_FOR_HOTSPOT: 5,
+  FILL_MAX_STITCH_LENGTH: 12,  // 1.2mm — stitches at or below this are fill-like
 };
 
 function distance(s1, s2) {
@@ -45,7 +46,7 @@ function isTravelMove(stitches, index) {
     if (checkStitch.type === 'trim' || checkStitch.type === 'stop' || checkStitch.type === 'jump') {
       return true;
     }
-    if (checkStitch.type === 'stitch' && j < index - 1) {
+    if (checkStitch.type === 'stitch' && j < index - 1 && j > 0) {
       const checkLen = distance(stitches[j - 1], checkStitch);
       if (checkLen > 5) break;
     }
@@ -57,9 +58,10 @@ function isTravelMove(stitches, index) {
 // Color Sequencing Analysis Helpers
 // ============================================
 
-function buildColorBlocks(stitches, colorChanges) {
+function buildColorBlocks(stitches, colorChanges, threads) {
   const blocks = [];
   const boundaries = [0, ...colorChanges, stitches.length];
+  let blockIndex = 0;
 
   for (let i = 0; i < boundaries.length - 1; i++) {
     const startIdx = boundaries[i];
@@ -82,6 +84,8 @@ function buildColorBlocks(stitches, colorChanges) {
       maxY: Math.max(...blockStitches.map(s => s.y)),
     };
 
+    const colorId = threads ? (threads[blockIndex]?.rgb ?? null) : null;
+
     blocks.push({
       index: i,
       startIdx,
@@ -89,7 +93,9 @@ function buildColorBlocks(stitches, colorChanges) {
       stitchCount: blockStitches.length,
       centroid,
       bounds,
+      colorId,
     });
+    blockIndex++;
   }
 
   return blocks;
@@ -106,7 +112,8 @@ function detectPingPongPatterns(colorBlocks) {
       (blockA2.centroid.y - blockA.centroid.y) * 0.1
     );
 
-    if (dist < THRESHOLDS.PING_PONG_DISTANCE_MM) {
+    if (dist < THRESHOLDS.PING_PONG_DISTANCE_MM &&
+        blockA.colorId !== null && blockA.colorId === blockA2.colorId) {
       patterns.push({
         firstBlock: blockA.index,
         separator: colorBlocks[i + 1].index,
@@ -162,14 +169,14 @@ function detectSpatialDuplicates(colorBlocks) {
 }
 
 function analyzeColorSequencing(parsed) {
-  const { stitches, colorChanges, stats } = parsed;
+  const { stitches, colorChanges, stats, threads } = parsed;
   const issues = [];
   const recommendations = [];
   const metrics = {};
 
   if (stats.colorCount <= 1) return { issues, recommendations, metrics };
 
-  const colorBlocks = buildColorBlocks(stitches, colorChanges);
+  const colorBlocks = buildColorBlocks(stitches, colorChanges, threads);
 
   // 1. SHORT COLOR BLOCKS
   const shortBlocks = colorBlocks.filter(b => b.stitchCount < THRESHOLDS.SHORT_BLOCK_STITCHES);
@@ -277,16 +284,14 @@ function analyzeStitchLengths(parsed) {
   for (let i = 1; i < parsed.stitches.length; i++) {
     const prev = parsed.stitches[i - 1];
     const curr = parsed.stitches[i];
-    if (curr.type === 'stitch') {
+    if (curr.type === 'stitch' && prev.type === 'stitch' && !isTravelMove(parsed.stitches, i)) {
       const len = distance(prev, curr);
       lengths.push(len);
       if (len < THRESHOLDS.STITCH_MIN_LENGTH && len > 0) {
         shortStitches.push({ index: i, length: len, x: curr.x, y: curr.y });
       }
       if (len > THRESHOLDS.STITCH_MAX_WEARABLE) {
-        if (!isTravelMove(parsed.stitches, i)) {
-          longStitches.push({ index: i, length: len, x: curr.x, y: curr.y });
-        }
+        longStitches.push({ index: i, length: len, x: curr.x, y: curr.y });
       }
     }
   }
@@ -327,7 +332,7 @@ function analyzeStitchLengths(parsed) {
       category: 'stitch_length',
       subcategory: 'stitch_long',
       title: 'Long stitches detected',
-      description: `${longStitches.length} stitches exceed 7mm (max: ${(Math.max(...longStitches.map(s=>s.length))*0.1).toFixed(2)}mm)`,
+      description: `${longStitches.length} stitches exceed 7mm (max: ${(Math.max(...longStitches.map(s=>s.length))*0.1).toFixed(1)}mm)`,
       impact: 'Long stitches may snag on wearables',
       locations: longStitches,
     });
@@ -509,6 +514,18 @@ function analyzeStacking(parsed) {
 
   const colorGroups = getColorGroups(parsed);
 
+  const colorAvgLengths = colorGroups.map(group => {
+    let total = 0, count = 0;
+    for (let i = 1; i < group.length; i++) {
+      const prev = group[i - 1], curr = group[i];
+      if (prev.type === 'stitch' && curr.type === 'stitch') {
+        total += distance(prev, curr);
+        count++;
+      }
+    }
+    return count > 0 ? total / count : 0;
+  });
+
   colorGroups.forEach((group, colorIndex) => {
     for (const s of group) {
       if (s.type === 'stitch') {
@@ -538,8 +555,11 @@ function analyzeStacking(parsed) {
         const cellDensity = totalInCell / cellAreaMM2Stack;
 
         const significantColors = [...colorsInCell].filter(c => counts[c] > THRESHOLDS.MIN_STITCH_COUNT_FOR_HOTSPOT);
+        const fillColors = significantColors.filter(c =>
+          colorAvgLengths[c] > 0 && colorAvgLengths[c] <= THRESHOLDS.FILL_MAX_STITCH_LENGTH
+        );
 
-        if (significantColors.length > 1 && cellDensity > THRESHOLDS.STACKING_DENSITY_MIN) {
+        if (fillColors.length > 1 && cellDensity > THRESHOLDS.STACKING_DENSITY_MIN) {
           stackedRegions.push({
             x, y,
             colors: significantColors,
@@ -573,7 +593,7 @@ function analyzeStacking(parsed) {
       category: 'stacking',
       subcategory: 'stacking',
       title: 'Stacked/overlapping fill regions detected',
-      description: `${stackedRegions.length} areas have multiple color layers stacking (${totalStackedStitches} stitches affected)`,
+      description: `${stackedRegions.length} areas have multiple fill layers stacking (${totalStackedStitches} stitches affected)`,
       impact: 'Creates "bulletproof" embroidery - stiff, may break needles, distorts fabric',
       detail: `Average density in stacked areas: ${avgDensity.toFixed(1)} stitches/mm\u00b2 (recommended max: 4.0)`,
     });
