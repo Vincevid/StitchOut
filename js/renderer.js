@@ -128,7 +128,7 @@ function drawHotspotMarkers(ctx, hotspots, scale, offsetX, offsetY) {
     if (viewState.zoom >= ZOOM_THRESHOLD_DETAIL) {
       ctx.font = `bold ${Math.max(10, viewState.zoom * 3)}px sans-serif`;
       ctx.fillStyle = '#991b1b';
-      ctx.fillText(`${hotspot.density.toFixed(1)}`, hx + size + 3, hy + 4);
+      ctx.fillText(`${hotspot.density.toFixed(1)}/mm\u00b2`, hx + size + 3, hy + 4);
     }
   }
 }
@@ -563,14 +563,10 @@ function drawIssuesOverlay(ctx, parsed, report, scale, offsetX, offsetY) {
         formatLabel: (loc) => `#${loc.index} (${(loc.length * 0.1).toFixed(1)}mm)`,
       },
     });
-
-    const hotspots = report.issueLocations.hotspots || [];
-    if (hotspots.length > 0) drawIssueHotspots(ctx, hotspots, scale, offsetX, offsetY);
   } else {
     // Low zoom: dots only (no base redraw — base already drawn by caller)
     const shortSize = Math.max(3, 3 * viewState.zoom);
     const longSize = Math.max(5, 5 * viewState.zoom);
-    const hotspotSize = Math.max(6, 6 * viewState.zoom);
 
     if (report.issueLocations.short) {
       ctx.fillStyle = 'rgba(59, 130, 246, 0.8)';
@@ -589,23 +585,6 @@ function drawIssuesOverlay(ctx, parsed, report, scale, offsetX, offsetY) {
         ctx.fill();
       }
     }
-
-    const hotspots = report.issueLocations.hotspots || [];
-    for (const hotspot of hotspots) {
-      const sx = hotspot.x * scale + offsetX;
-      const sy = transformY(hotspot.y, scale, offsetY);
-      const isDanger = hotspot.severity === 'danger';
-      const size = isDanger ? hotspotSize * 1.2 : hotspotSize;
-      const color = isDanger ? '220, 38, 38' : '251, 146, 60';
-
-      ctx.strokeStyle = `rgba(${color}, 0.9)`;
-      ctx.lineWidth = isDanger ? 3 : 2;
-      ctx.beginPath();
-      ctx.arc(sx, sy, size, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.fillStyle = `rgba(${color}, 0.3)`;
-      ctx.fill();
-    }
   }
 }
 
@@ -623,27 +602,18 @@ function buildProblemsLegend(report, flags) {
     const hotspots = report.metrics.hotspots?.locations || [];
     const warnCount = hotspots.filter(h => h.severity === 'warning').length;
     const dangerCount = hotspots.filter(h => h.severity === 'danger').length;
-    items.push({ type: 'header', label: 'Density (stitches/mm\u00b2)' });
-    items.push({ type: 'rect', color: 'rgba(34, 197, 94, 0.4)', label: '< 2.5 OK' });
-    items.push({ type: 'rect', color: 'rgba(180, 180, 60, 0.5)', label: '2.5-4.0 Moderate' });
-    items.push({ type: 'rect', color: 'rgba(251, 146, 60, 0.6)', label: `4.0-5.0 Warning (${warnCount})` });
-    items.push({ type: 'rect', color: 'rgba(220, 38, 38, 0.7)', xMark: true, xColor: 'rgba(220, 38, 38, 1)', label: `> 5.0 DANGER (${dangerCount})` });
+    items.push({ type: 'header', label: 'Density' });
+    items.push({ type: 'rect', color: 'rgba(34, 197, 94, 0.4)', label: 'Normal' });
+    items.push({ type: 'rect', color: 'rgba(180, 180, 60, 0.5)', label: 'Moderate' });
+    items.push({ type: 'rect', color: 'rgba(251, 146, 60, 0.6)', label: `Heavy (${warnCount})` });
+    items.push({ type: 'rect', color: 'rgba(220, 38, 38, 0.7)', xMark: true, xColor: 'rgba(220, 38, 38, 1)', label: `Critical (${dangerCount})` });
   }
 
   if (flags.issues) {
-    const hotspots = report.issueLocations.hotspots || [];
-    const warningCount = hotspots.filter(h => h.severity === 'warning').length;
-    const dangerCount = hotspots.filter(h => h.severity === 'danger').length;
     const showActualStitches = viewState.zoom > ZOOM_THRESHOLD_DETAIL;
-    items.push({ type: 'header', label: 'Issues' });
+    items.push({ type: 'header', label: 'Stitch Length' });
     items.push({ type: 'circle', color: 'rgba(59, 130, 246, 0.9)', label: `Short < 0.5mm (${report.issueLocations.short?.length || 0})` });
     items.push({ type: 'circle', color: 'rgba(239, 68, 68, 0.9)', label: `Long > 7mm (${report.issueLocations.long?.length || 0})` });
-    if (warningCount > 0) {
-      items.push({ type: 'stroke-circle', color: 'rgba(251, 146, 60, 0.9)', fillColor: 'rgba(251, 146, 60, 0.3)', label: `Density 4-5 (${warningCount})` });
-    }
-    if (dangerCount > 0) {
-      items.push({ type: 'stroke-circle-x', color: 'rgba(220, 38, 38, 0.9)', fillColor: 'rgba(220, 38, 38, 0.3)', xColor: 'rgba(220, 38, 38, 1)', label: `DANGER > 5 (${dangerCount})` });
-    }
     items.push({ type: 'text-only', textColor: '#666', font: '9px sans-serif', label: showActualStitches ? '(showing stitches)' : '(zoom >200% for detail)' });
   }
 

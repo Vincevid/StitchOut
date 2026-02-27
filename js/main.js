@@ -67,9 +67,11 @@ function handleFile(file) {
   };
   reader.readAsArrayBuffer(file);
 
-  // Show compact drop zone in header, hide main drop zone
+  // Show compact drop zone in header, hide main drop zone and intro
   document.getElementById('dropZoneMain').style.display = 'none';
   document.getElementById('dropZone').style.display = 'inline-flex';
+  const introSection = document.getElementById('introSection');
+  if (introSection) introSection.style.display = 'none';
 }
 
 // ============================================
@@ -553,6 +555,10 @@ async function submitFeedback(e) {
 }
 
 function setupFeedbackEvents() {
+  document.getElementById('donateBtn').addEventListener('click', () => {
+    if (window.umami) umami.track('Donate', { action: 'click' });
+  });
+
   document.getElementById('feedbackBtn').addEventListener('click', openFeedbackModal);
   document.getElementById('feedbackClose').addEventListener('click', closeFeedbackModal);
   document.getElementById('feedbackCancel').addEventListener('click', closeFeedbackModal);

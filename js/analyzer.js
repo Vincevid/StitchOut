@@ -1,4 +1,3 @@
-import { getColorGroups } from './stitchUtils.js';
 
 // Analyzer
 // ============================================
@@ -499,25 +498,33 @@ function create2DGrid(size, cellFactory) {
 function analyzeStacking(parsed) {
   const issues = [];
   const recommendations = [];
-  const { bounds } = parsed;
+  const { bounds, stitches } = parsed;
 
   // Skip analysis if bounds are degenerate (width or height is 0 or too small)
   if (bounds.width < 1 || bounds.height < 1) {
     return { issues, recommendations, metrics: { stacking: { stackedRegions: 0, totalStackedStitches: 0, stackedCells: [], maxColorsStacked: 0 } } };
   }
 
-  const overlapGridSize = 20;
-  const overlapCellW = bounds.width / overlapGridSize;
-  const overlapCellH = bounds.height / overlapGridSize;
-  const colorBlockGrid = create2DGrid(overlapGridSize, () => new Set());
-  const colorBlockCounts = create2DGrid(overlapGridSize, () => ({}));
+  // Split into trim-separated segments rather than colour groups so that
+  // same-colour sections that physically overlap are each counted separately.
+  // This catches single-colour designs (e.g. EXP) where adjacent pieces share
+  // a colour but still stack at their edges.
+  const segments = [];
+  let currentSegment = [];
+  for (const s of stitches) {
+    if (s.type === 'trim' || s.type === 'stop') {
+      if (currentSegment.length > 0) { segments.push(currentSegment); currentSegment = []; }
+    } else {
+      currentSegment.push(s);
+    }
+  }
+  if (currentSegment.length > 0) segments.push(currentSegment);
 
-  const colorGroups = getColorGroups(parsed);
-
-  const colorAvgLengths = colorGroups.map(group => {
+  // Average stitch length per segment (used to identify fill-like segments)
+  const segmentAvgLengths = segments.map(seg => {
     let total = 0, count = 0;
-    for (let i = 1; i < group.length; i++) {
-      const prev = group[i - 1], curr = group[i];
+    for (let i = 1; i < seg.length; i++) {
+      const prev = seg[i - 1], curr = seg[i];
       if (prev.type === 'stitch' && curr.type === 'stitch') {
         total += distance(prev, curr);
         count++;
@@ -526,16 +533,21 @@ function analyzeStacking(parsed) {
     return count > 0 ? total / count : 0;
   });
 
-  colorGroups.forEach((group, colorIndex) => {
-    for (const s of group) {
+  const overlapGridSize = 20;
+  const overlapCellW = bounds.width / overlapGridSize;
+  const overlapCellH = bounds.height / overlapGridSize;
+  const segmentGrid = create2DGrid(overlapGridSize, () => new Set());
+  const segmentCounts = create2DGrid(overlapGridSize, () => ({}));
+
+  segments.forEach((segment, segIndex) => {
+    for (const s of segment) {
       if (s.type === 'stitch') {
         const gx = Math.min(overlapGridSize - 1, Math.max(0, Math.floor((s.x - bounds.minX) / overlapCellW)));
         const gy = Math.min(overlapGridSize - 1, Math.max(0, Math.floor((s.y - bounds.minY) / overlapCellH)));
 
-        // Defensive check: ensure grid cell exists
-        if (colorBlockGrid[gy] && colorBlockGrid[gy][gx]) {
-          colorBlockGrid[gy][gx].add(colorIndex);
-          colorBlockCounts[gy][gx][colorIndex] = (colorBlockCounts[gy][gx][colorIndex] || 0) + 1;
+        if (segmentGrid[gy] && segmentGrid[gy][gx]) {
+          segmentGrid[gy][gx].add(segIndex);
+          segmentCounts[gy][gx][segIndex] = (segmentCounts[gy][gx][segIndex] || 0) + 1;
         }
       }
     }
@@ -547,28 +559,28 @@ function analyzeStacking(parsed) {
 
   for (let y = 0; y < overlapGridSize; y++) {
     for (let x = 0; x < overlapGridSize; x++) {
-      const colorsInCell = colorBlockGrid[y][x];
-      if (colorsInCell.size > 1) {
-        const counts = colorBlockCounts[y][x];
+      const segsInCell = segmentGrid[y][x];
+      if (segsInCell.size > 1) {
+        const counts = segmentCounts[y][x];
         const totalInCell = Object.values(counts).reduce((a, b) => a + b, 0);
         const cellAreaMM2Stack = (overlapCellW * 0.1) * (overlapCellH * 0.1);
         const cellDensity = totalInCell / cellAreaMM2Stack;
 
-        const significantColors = [...colorsInCell].filter(c => counts[c] > THRESHOLDS.MIN_STITCH_COUNT_FOR_HOTSPOT);
-        const fillColors = significantColors.filter(c =>
-          colorAvgLengths[c] > 0 && colorAvgLengths[c] <= THRESHOLDS.FILL_MAX_STITCH_LENGTH
+        const significantSegs = [...segsInCell].filter(s => counts[s] > THRESHOLDS.MIN_STITCH_COUNT_FOR_HOTSPOT);
+        const fillSegs = significantSegs.filter(s =>
+          segmentAvgLengths[s] > 0 && segmentAvgLengths[s] <= THRESHOLDS.FILL_MAX_STITCH_LENGTH
         );
 
-        if (fillColors.length > 1 && cellDensity > THRESHOLDS.STACKING_DENSITY_MIN) {
+        if (fillSegs.length > 1 && cellDensity > THRESHOLDS.STACKING_DENSITY_MIN) {
           stackedRegions.push({
             x, y,
-            colors: significantColors,
+            colors: significantSegs,
             totalStitches: totalInCell,
             density: cellDensity,
             centerX: bounds.minX + (x + 0.5) * overlapCellW,
             centerY: bounds.minY + (y + 0.5) * overlapCellH,
           });
-          stackedCells.push({ x, y, density: cellDensity, colors: significantColors.length });
+          stackedCells.push({ x, y, density: cellDensity, colors: significantSegs.length });
           totalStackedStitches += totalInCell;
         }
       }
